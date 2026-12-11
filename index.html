@@ -20,7 +20,7 @@
       <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M1 22 C6 22 7 21 9 14 C10.5 8 11.5 3 13 3 C14.5 3 15.5 8 17 14 C19 21 20 22 25 22" style="fill:none;stroke:var(--accent);stroke-width:2"/><path d="M9 22 L9 14 C10.5 8 11.5 3 13 3 C14.5 3 15.5 8 17 14 L17 22 Z" style="fill:var(--accent);opacity:.25"/></svg>
       Peak Integrator
     </div>
-    <div class="count" id="count"></div>
+    <div class="count"><span id="count"></span> <span id="autoTxt" class="autotxt"></span></div>
     <div class="hdr-actions">
       <button id="acctBtn" type="button" class="acct"><span class="lockdot" id="acctDot" aria-hidden="true"></span><span id="acctTxt">プロジェクト</span></button>
       <button id="openBtn" type="button">ファイルを追加 (.ras / .csv / .txt)</button>
@@ -310,6 +310,14 @@
       </div>
       <p class="status" id="projMsg" role="status"></p>
       <div class="tblwrap"><table class="projlist"><thead><tr><th class="l">プロジェクト</th><th>ファイル</th><th>保存日時</th><th>サイズ</th><th></th></tr></thead><tbody id="projRows"></tbody></table></div>
+    </section>
+
+    <section class="dlg-sec" id="secAuto">
+      <h3>このブラウザへの自動保存</h3>
+      <p class="hint">読み込んだデータ・設定・ピーク・フィット結果・図を、このブラウザの中に暗号化して自動で保存します。ページを再読み込みしても、アプリが新しいバージョンになっても、作業はそのまま残ります。消えるのは、ファイルのタブを閉じたときと、下の「消去」を押したときだけです (アプリの更新でフィットの計算方法が変わったときは、フィット結果だけ消えます)。共用の PC ではオフにしてください。</p>
+      <label class="c"><input id="autoOn" type="checkbox" checked>作業内容をこのブラウザに自動保存する</label>
+      <div class="btns"><button id="autoClear" type="button" class="danger">このブラウザに保存した作業を消去</button></div>
+      <p class="status" id="autoMsg" role="status"></p>
     </section>
 
     <section class="dlg-sec" id="secFile">

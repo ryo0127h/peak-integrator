@@ -326,24 +326,53 @@ async function fitCore(x, y, init, st, opts = {}) {
     for (let i = 0; i < P; i++) cov[i * P + j] = col[i] * s2;
   }
 
+  return assembleFit(x, y, pre, st, peaks.map(p => p.id), Q, cov, { iters: it + 1, secs: (performance.now() - t0) / 1000, tol, at: new Date() });
+}
+// everything a fit shows follows from its final parameters Q and covariance: used right after fitting, and to bring back a saved fit without re-running it
+function assembleFit(x, y, pre, st, ids, Q, cov, meta) {
+  const n = x.length, model = st.model, np = model === "pvoigt" ? 4 : 3, K = ids.length, P = Q.length, fixedEta = model === "gauss" ? 0 : 1;
+  const lin = st.bl === "linear", xm = (x[0] + x[n - 1]) / 2, wcap = wcapOf(st, x);
   const baseline = Float64Array.from(pre, (v, i) => v + (lin ? Q[K * np] + Q[K * np + 1] * (x[i] - xm) : 0));
-  const yfit = Float64Array.from(f, (v, i) => v + pre[i]);
-  const resid = Float64Array.from(y, (v, i) => v - yfit[i]);
-  let mean = 0; for (let i = 0; i < n; i++) mean += y[i] - baseline[i]; mean /= n;
-  let tot = 0; for (let i = 0; i < n; i++) tot += (y[i] - baseline[i] - mean) ** 2;
-  const out = peaks.map((pk, k) => {
-    const o = k * np, h = Q[o], c = Q[o + 1], w = Q[o + 2], eta = etaAt(Q, o);
+  const yfit = Float64Array.from(baseline);
+  const out = ids.map((id, k) => {
+    const o = k * np, h = Q[o], c = Q[o + 1], w = Q[o + 2], eta = np === 4 ? Q[o + 3] : fixedEta;
     const err = j => Math.sqrt(Math.max(0, cov[(o + j) * P + o + j]));
     const ag = areaGrad(model, h, w, eta);
     let va = 0; for (let a = 0; a < np; a++) for (let b = 0; b < np; b++) va += ag[a] * ag[b] * cov[(o + a) * P + o + b];
     const comp = Float64Array.from(x, xv => pv(xv, h, c, w, eta));
-    return { id: pk.id, o, h, c, w, eta, eh: err(0), ec: err(1), ew: err(2),
+    for (let i = 0; i < n; i++) yfit[i] += comp[i];
+    return { id, o, h, c, w, eta, eh: err(0), ec: err(1), ew: err(2),
       area: peakArea(h, w, eta), areaErr: Math.sqrt(Math.max(0, va)), inRange: trapz(x, comp), comp, ag };
   });
+  const resid = Float64Array.from(y, (v, i) => v - yfit[i]);
+  let sse = 0, mean = 0, tot = 0;
+  for (let i = 0; i < n; i++) { sse += resid[i] * resid[i]; mean += y[i] - baseline[i]; }
+  mean /= n;
+  for (let i = 0; i < n; i++) tot += (y[i] - baseline[i] - mean) ** 2;
   return { model, np, P, cov, x, y, baseline, yfit, resid, peaks: out, r2: 1 - sse / tot,
     sum: out.reduce((s, p) => s + p.area, 0), dataInt: trapz(x, Float64Array.from(y, (v, i) => v - baseline[i])),
-    bl: st.bl, iters: it + 1, secs: (performance.now() - t0) / 1000, st: { ...st }, tol, sse, at: new Date(),
+    bl: st.bl, st: { ...st }, sse, Q: Array.from(Q), ids: [...ids], ...meta,
     atCap: out.filter(p => Math.abs(p.w - wcap) / wcap < 1e-3).length };
+}
+// saving a fit: its parameters plus the upper triangle of the covariance. FIT_VERSION changes whenever the fitting itself changes,
+// so results saved by an older calculation are dropped instead of being shown as if current
+const FIT_VERSION = 1;
+const fitKey = st => JSON.stringify(["xmin", "xmax", "invert", "bl", "lam", "p", "model", "maxw"].map(k => (typeof st[k] === "number" && !Number.isFinite(st[k]) ? null : st[k] ?? null)));
+function packFit(F) {
+  const P = F.P, tri = [];
+  for (let i = 0; i < P; i++) for (let j = i; j < P; j++) { const v = F.cov[i * P + j]; tri.push(Number.isFinite(v) ? +v.toPrecision(10) : null); }
+  return { v: FIT_VERSION, key: fitKey(F.st), Q: F.Q, ids: F.ids, tri, st: F.st, iters: F.iters, secs: F.secs, tol: F.tol, at: new Date(F.at).toISOString() };
+}
+function unpackFit(sp, pf) { // null when the saved result no longer matches this file's data, settings, peaks or the fitting itself
+  if (!pf || pf.v !== FIT_VERSION || pf.key !== fitKey(sp.st) || !pf.ids.every(id => sp.peaks.some(p => p.id === id))) return null;
+  const { x, y } = working(sp.st, sp);
+  if (x.length < 5) return null;
+  const P = pf.Q.length, cov = new Float64Array(P * P);
+  let t = 0;
+  for (let i = 0; i < P; i++) for (let j = i; j < P; j++) { const v = pf.tri[t++]; cov[i * P + j] = cov[j * P + i] = v == null ? NaN : v; }
+  const F = assembleFit(x, y, prelim(x, y, sp.st).pre, sp.st, pf.ids, Float64Array.from(pf.Q), cov, { iters: pf.iters, secs: pf.secs, tol: pf.tol, at: new Date(pf.at) });
+  F.file = sp.name;
+  return F;
 }
 function ratioOf(p, ref, F) {
   if (p.id === ref.id) return { r: 1, e: 0 };
@@ -464,6 +493,7 @@ function render() {
   $("count").textContent = empty ? "" : `${S.specs.length} ファイル · フィット済み ${S.specs.filter(s => s.fit).length}`;
   if (empty) return;
   if (S.view === "spec") renderSpec(); else renderCompare();
+  scheduleAutosave();
 }
 function renderTabs() {
   const tabs = S.specs.map(sp => {
@@ -617,6 +647,7 @@ function renderPeakTable(sp) {
 }
 function renderRefLine(sp) {
   const pk = sp.peaks.find(p => p.id === sp.refId), r = sp.fit?.peaks.find(p => p.id === sp.refId);
+  scheduleAutosave();
   $("refLine").classList.toggle("on", !!pk);
   $("refLine").innerHTML = pk
     ? `<span class="refbadge">基準 = 1</span> <b>${esc(peakName(sp, pk.id))}</b> (${sig(pk.c, 6)} ${UNIT(sp.kind)})${r ? `、面積 ${sig(r.area, 6)}` : ""}。他のピークはこの面積に対する比を「基準比」列に表示しています。`
@@ -911,6 +942,7 @@ function renderFigures(all) {
   const sig = S.figs.map(f => `${f.id}:${f.samples === null ? "*" : f.samples.join(".")}`).join(",") + "|" + all.map(sp => `${sp.id}:${ovDefaultName(sp)}`).join(",");
   if (list.dataset.sig !== sig) { list.dataset.sig = sig; list.innerHTML = S.figs.map((f, i) => figCardHTML(f, i, all)).join(""); fillSaveBars(list); }
   S.figs.forEach((f, i) => renderFigure(f, i, all));
+  scheduleAutosave();
 }
 function renderFigure(f, i, all) {
   const card = $("figList").querySelector(`[data-fig="${f.id}"]`);
@@ -1464,17 +1496,21 @@ function snapshotProject() {
     ui: { gtol: $("gtol").value, ctol: $("ctol").value, bRefTol: $("bRefTol").value, qty: $("qty").value, showErr: $("showErr").checked },
     specs: S.specs.map(sp => ({ id: sp.id, name: sp.name, kind: sp.kind, meta: sp.meta, colNames: sp.colNames,
       cols: sp.cols.map(c => Array.from(c, v => (Number.isFinite(v) ? v : null))), ycol: sp.ycol, pt: sp.pt, st: sp.st,
-      peaks: sp.peaks.map(p => ({ id: p.id, c: p.c, h: p.h, w: p.w, eta: p.eta, name: p.name || "" })), refId: sp.refId, fitted: !!sp.fit })) };
+      peaks: sp.peaks.map(p => ({ id: p.id, c: p.c, h: p.h, w: p.w, eta: p.eta, name: p.name || "" })), refId: sp.refId, fitted: !!sp.fit,
+      fit: sp.fit ? packFit(sp.fit) : null, sample: !!sp.sample })) };
 }
 const numOr = v => (v == null || v === "" ? NaN : +v);
-async function restoreProject(P, say) {
+// opts.refit: re-run fits whose saved result cannot be used (opening a project); off for the silent restore after a reload. Returns how many fits were dropped.
+async function restoreProject(P, say, { refit = true } = {}) {
   if (!P || P.app !== PROJ_APP || !Array.isArray(P.specs)) throw new Error("format");
   if (S.fitting) throw new Error("busy");
   S.specs = P.specs.map(d => {
     const sp = { id: d.id, name: d.name, kind: d.kind, meta: d.meta || {}, colNames: d.colNames || [], cols: d.cols.map(c => Float64Array.from(c, numOr)),
-      pt: d.pt ?? null, peaks: (d.peaks || []).map(p => ({ ...p })), refId: d.refId ?? null, fit: null, sample: false,
+      pt: d.pt ?? null, peaks: (d.peaks || []).map(p => ({ ...p })), refId: d.refId ?? null, fit: null, sample: !!d.sample,
       st: { ...d.st, xmin: numOr(d.st.xmin), xmax: numOr(d.st.xmax), maxw: numOr(d.st.maxw), lam: +d.st.lam, p: +d.st.p, prom: +d.st.prom }, _refit: !!d.fitted };
     setY(sp, Math.min(d.ycol || 1, sp.cols.length - 1));
+    sp.fit = d.fitted ? unpackFit(sp, d.fit) : null; // saved results come back as they were, without re-fitting
+    sp._refit = !!d.fitted && !sp.fit;
     return sp;
   });
   const maxOf = (arr, f) => arr.reduce((m, x) => Math.max(m, f(x)), 0);
@@ -1500,15 +1536,16 @@ async function restoreProject(P, say) {
   S.activeId = S.specs.some(s => s.id === P.activeId) ? P.activeId : S.specs[0]?.id ?? null;
   S.view = P.view === "cmp" ? "cmp" : "spec";
   render();
-  // fit results are not stored: recompute them from the saved peak parameters (they start at the optimum, so this is quick)
-  const todo = S.specs.filter(s => s._refit);
-  if (todo.length) {
+  // fits whose saved result could not be used: re-run them from the saved peak parameters (they start at the optimum, so this is quick)
+  const todo = S.specs.filter(s => s._refit), dropped = todo.length;
+  if (todo.length && refit) {
     setBusy(true);
     for (const [i, sp] of todo.entries()) { say?.(`フィットを再計算しています… ${i + 1} / ${todo.length}  ${sp.name}`); await fitSpec(sp); renderTabs(); }
     setBusy(false);
   }
   S.specs.forEach(s => delete s._refit);
   render();
+  return refit ? 0 : dropped;
 }
 
 /* ---------- encryption (Web Crypto: PBKDF2-SHA-256 → AES-256-GCM, gzip before encrypting) ---------- */
@@ -1909,6 +1946,82 @@ setInterval(() => { // auto-lock: forget the key after 30 idle minutes
   if (CLOUD.key && Date.now() - CLOUD.lastActive > 30 * 60 * 1000) { lockVault(); $("undoBtn").hidden = true; showToast("30 分操作がなかったため、保存庫をロックしました。"); }
 }, 60000);
 
+/* ---------- auto-save in this browser (IndexedDB) ---------- */
+// the whole workspace (files, settings, peaks, fits, figures) is kept so a reload or an app update picks up where the user left off.
+// It is encrypted with an AES key generated here as non-extractable: the key itself can never be read out, only used by this page.
+var AUTO = { on: true, ready: false, dbp: null, key: null, timer: 0, savedAt: 0, busy: false };
+const AUTO_PREF = "peak-integrator-autosave";
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("peak-integrator", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbDo(mode, fn) {
+  const db = await AUTO.dbp;
+  return new Promise((res, rej) => { const req = fn(db.transaction("kv", mode).objectStore("kv")); req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+}
+const idbGet = k => idbDo("readonly", s => s.get(k)), idbPut = (k, v) => idbDo("readwrite", s => s.put(v, k)), idbDel = k => idbDo("readwrite", s => s.delete(k));
+async function deviceKey() {
+  let k = await idbGet("devkey");
+  if (!k) { k = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); await idbPut("devkey", k); }
+  return k;
+}
+function renderAutoTxt() {
+  const el = $("autoTxt");
+  if (!el) return;
+  el.textContent = !AUTO.on ? "自動保存: オフ" : !AUTO.key ? "" : AUTO.savedAt ? `自動保存済み ${fmtDate(new Date(AUTO.savedAt)).slice(11)}` : "";
+  $("autoOn").checked = AUTO.on;
+}
+function scheduleAutosave() {
+  if (!AUTO?.ready || !AUTO.on || !AUTO.key) return;
+  clearTimeout(AUTO.timer);
+  AUTO.timer = setTimeout(doAutosave, 1500);
+}
+async function doAutosave() {
+  if (!AUTO.on || !AUTO.key) return;
+  if (S.fitting || AUTO.busy) { scheduleAutosave(); return; } // never save a half-finished fit
+  AUTO.busy = true;
+  try {
+    await idbPut("workspace", { v: 1, savedAt: Date.now(), box: await sealJSON(snapshotProject(), AUTO.key) });
+    AUTO.savedAt = Date.now();
+  } catch { $("autoTxt").textContent = "自動保存できませんでした"; }
+  AUTO.busy = false;
+  renderAutoTxt();
+}
+async function restoreAutosave() { // true when a saved workspace was brought back
+  try { AUTO.on = localStorage.getItem(AUTO_PREF) !== "off"; } catch { AUTO.on = true; }
+  try {
+    AUTO.dbp = idbOpen();
+    AUTO.key = await deviceKey();
+    const rec = AUTO.on ? await idbGet("workspace") : null;
+    if (!rec?.box) return false;
+    const P = await openJSON(rec.box, AUTO.key);
+    if (!P?.specs?.length) return false;
+    const dropped = await restoreProject(P, null, { refit: false });
+    AUTO.savedAt = rec.savedAt;
+    $("undoBtn").hidden = true;
+    showToast(`前回の作業を復元しました (${fmtDate(new Date(rec.savedAt))} の状態)。` +
+      (dropped ? ` アプリの更新でフィットの計算が変わったため、${dropped} 件のフィット結果は消しました。もう一度フィットしてください。` : ""));
+    return true;
+  } catch { return false; } // storage blocked (private window, preview, …): the app works without it
+  finally { AUTO.ready = true; renderAutoTxt(); }
+}
+$("autoOn").addEventListener("change", async () => {
+  AUTO.on = $("autoOn").checked;
+  try { localStorage.setItem(AUTO_PREF, AUTO.on ? "on" : "off"); } catch { /* preference just won't persist */ }
+  if (AUTO.on) { await doAutosave(); say("autoMsg")("自動保存をオンにしました。今の作業を保存しました。"); }
+  else { try { await idbDel("workspace"); } catch {} AUTO.savedAt = 0; say("autoMsg")("自動保存をオフにし、このブラウザに保存していた作業を消去しました。"); }
+  renderAutoTxt();
+});
+$("autoClear").addEventListener("click", async () => {
+  try { await idbDel("workspace"); } catch {}
+  AUTO.savedAt = 0; clearTimeout(AUTO.timer);
+  say("autoMsg")(AUTO.on ? "このブラウザに保存していた作業を消去しました。画面の作業は残っています (次に操作すると、また自動保存されます)。" : "このブラウザに保存していた作業を消去しました。");
+  renderAutoTxt();
+});
+
 /* ---------- wiring ---------- */
 const onSetting = () => { const sp = activeSpec(); readDom(sp); sp.fit = null; renderSpec(); renderTabs(); };
 ["xmin", "xmax", "invert", "blmode", "alsp", "model", "maxw"].forEach(id => $(id).addEventListener("change", onSetting));
@@ -2133,6 +2246,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rer
 new MutationObserver(rerenderTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 async function boot() {
+  if (await restoreAutosave()) return; // the previous session's work takes priority over the sample
   // builds without a bundled sample (the standalone site) start on the empty "add a file" screen
   if (SAMPLE_TEXT.startsWith("__")) { render(); return; }
   const [sp] = loadFiles([{ name: SAMPLE_NAME, text: SAMPLE_TEXT }], { sample: true });
