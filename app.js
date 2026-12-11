@@ -8,7 +8,8 @@ const PALETTE = ["#3b82c4", "#e08a2e", "#4f9d5d", "#c4504f", "#8a6cc4", "#8c6d4f
 // axis: null until the user defines it → { name, unit, kind: "num" | "cat", points: [{ id, label, v }] }; each spectrum points at one via sp.pt
 const S = { specs: [], activeId: null, view: "spec", nextSpecId: 1, nextPeakId: 1, nextPtId: 1, fitting: false, axis: null,
   sel: new Set(), lineKeys: new Set(), lastGroups: [],
-  figs: [], nextFigId: 1 };
+  figs: [], nextFigId: 1,
+  gref: { on: false, pos: NaN, tol: 0.3, name: "", add: true } }; // the reference peak common to every file
 
 /* ---------- parsing ---------- */
 function decode(buf) {
@@ -437,7 +438,20 @@ function detectSpec(sp) {
   const { guess } = prelim(x, y, sp.st);
   sp.peaks = detect(x, Float64Array.from(y, (v, i) => v - guess[i]), sp.st).map(p => ({ id: S.nextPeakId++, ...p, eta: 0.5 }));
   sp.refId = null; sp.fit = null;
+  applyGlobalRef(sp);
   return sp.peaks.length;
+}
+// the common reference peak (S.gref): once set, every file uses the peak nearest that position (within ±tol) as its
+// reference, named alike; a file without such a peak gets one added there (when allowed). 0 = no reference, 1 = found, 2 = added
+function applyGlobalRef(sp) {
+  const G = S.gref;
+  if (!G?.on || !Number.isFinite(G.pos)) return 0;
+  let near = sp.peaks.reduce((b, q) => (!b || Math.abs(q.c - G.pos) < Math.abs(b.c - G.pos) ? q : b), null), added = false;
+  if (!near || Math.abs(near.c - G.pos) > G.tol) { near = G.add ? insertPeak(sp, G.pos) : null; added = !!near; }
+  if (!near) return 0;
+  sp.refId = near.id;
+  if (G.name) near.name = G.name;
+  return added ? 2 : 1;
 }
 // tol > 0: peak set copied from another file → re-estimate heights from this file and keep centers within ±tol
 async function fitSpec(sp, { tol = 0, onProgress } = {}) {
@@ -505,7 +519,8 @@ function renderTabs() {
     </div>`;
   });
   tabs.push(`<button class="tab add" type="button" data-addtab="1">＋ 追加</button>`);
-  if (S.specs.length) tabs.push(`<button class="tab cmp-tab" type="button" role="tab" aria-selected="${S.view === "cmp"}" data-cmptab="1" title="全ファイルのピーク面積を比べる"><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M2 13V7M6 13V3M10 13V9M14 13V5" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"/></svg>比較解析</button>`);
+  $("cmpBtn").hidden = !S.specs.length;
+  $("cmpBtn").setAttribute("aria-selected", String(S.view === "cmp"));
   $("tabs").innerHTML = tabs.join("");
 }
 
@@ -545,7 +560,8 @@ function syncDom(sp) {
   $("prom").value = st.prom; $("maxw").value = Number.isFinite(st.maxw) ? st.maxw : "";
   $("ptSel").innerHTML = S.axis ? ptOptions(sp) : `<option value="">横軸が未設定</option>`;
   $("ptSel").disabled = !S.axis;
-  $("ptHint").textContent = S.axis ? `横軸: ${axisTitle()}` : "「比較解析」タブで横軸を設定すると、ここで値を割り当てられます。";
+  renderGref();
+  $("ptHint").textContent = S.axis ? `横軸: ${axisTitle()}` : "「全データ比較解析」で横軸を設定すると、ここで値を割り当てられます。";
   $("alsBox").hidden = st.bl !== "als";
   $("lamv").textContent = "1e" + (+st.lam).toFixed(2).replace(/\.?0+$/, "");
   const multi = sp.cols.length > 2;
@@ -1295,7 +1311,9 @@ async function bulk(kind) {
       }
       sp.fit = null;
     }
-    if (kind === "detect" || !sp.peaks.length) detectSpec(sp);
+    // fit everything at once: each file finds and fits its own peaks (optionally with this file's range, baseline and function)
+    if (kind === "detect" && sp !== src && $("bSameSet").checked) { sp.st = { ...src.st }; sp.fit = null; }
+    if (kind === "detect" || !sp.peaks.length) detectSpec(sp); // also attaches the common reference peak, if one is set
     if (kind === "apply" && sp === src && sp.fit) { done++; continue; }
     setBulk("");
     showProg("bulkProg", done / list.length, `${tag} をフィット中…`);
@@ -1312,7 +1330,7 @@ async function bulk(kind) {
   hideProg("bulkProg");
   setBusy(false);
   setBulk(`${list.length} ファイルを処理しました (${((performance.now() - t0) / 1000).toFixed(1)} 秒)。` +
-    (failed.length ? ` フィットできなかったファイル: ${failed.join(", ")}` : " 「比較解析」タブで面積を比べられます。"), failed.length > 0);
+    (failed.length ? ` フィットできなかったファイル: ${failed.join(", ")}` : " 「全データ比較解析」で面積を比べられます。"), failed.length > 0);
   render();
 }
 function loadFiles(files, { sample = false } = {}) {
@@ -1397,31 +1415,35 @@ function alignNamesRef() {
 // set (or clear) the reference in every file: the peak nearest to the given position within ±tol, optionally renamed
 function bulkRef(clear) {
   if (clear) {
+    S.gref = { ...S.gref, on: false };
     S.specs.forEach(sp => { sp.refId = null; });
-    setBulk(`${S.specs.length} ファイルの基準ピークを解除しました。`);
+    setBulk(`共通の基準をやめ、${S.specs.length} ファイルの基準ピークを解除しました。`);
     render(); return;
   }
   const pos = parseFloat($("bRefPos").value), tol = parseFloat($("bRefTol").value), name = $("bRefName").value.trim();
   if (!Number.isFinite(pos)) { setBulk("基準ピークの位置を入力してください。", true); return; }
   if (!(tol > 0)) { setBulk("探す範囲 (±) に 0 より大きい値を入れてください。", true); return; }
-  const addMissing = $("bRefAdd").checked;
+  // from now on every file uses this reference: the ones loaded now, and any added or re-detected later
+  S.gref = { on: true, pos, tol, name, add: $("bRefAdd").checked };
   let hits = 0; const misses = [], added = [];
   for (const sp of S.specs) {
-    let near = sp.peaks.reduce((b, q) => (!b || Math.abs(q.c - pos) < Math.abs(b.c - pos) ? q : b), null);
-    if (!near || Math.abs(near.c - pos) > tol) {
-      near = addMissing ? insertPeak(sp, pos) : null;
-      if (!near) { misses.push(sp.name); continue; }
-      added.push(sp.name);
-    }
-    sp.refId = near.id;
-    if (name) near.name = name;
+    const r = applyGlobalRef(sp);
+    if (!r) { misses.push(sp.name); continue; }
+    if (r === 2) added.push(sp.name);
     hits++;
   }
   const u = UNIT(S.specs[0]?.kind);
-  setBulk(`${hits} / ${S.specs.length} ファイルで ${sig(pos, 6)} ${u} 付近のピークを基準${name ? ` 「${name}」` : ""}にしました。` +
-    (added.length ? ` ピークが無かったため追加したファイル (再フィットが必要): ${added.join(", ")}。` : "") +
-    (misses.length ? ` 基準を設定できなかったファイル: ${misses.join(", ")}` : ""), misses.length > 0 || added.length > 0);
+  setBulk(`${sig(pos, 6)} ${u} 付近のピーク${name ? ` 「${name}」` : ""}を全ファイル共通の基準にしました (${hits} / ${S.specs.length} ファイル)。` +
+    (added.length ? ` ピークが無かったため追加したファイル (フィットが必要): ${added.join(", ")}。` : "") +
+    (misses.length ? ` 基準を付けられなかったファイル: ${misses.join(", ")}` : ""), misses.length > 0 || added.length > 0);
   render();
+}
+function renderGref() {
+  const G = S.gref, el = $("grefState"), u = UNIT(S.specs[0]?.kind);
+  el.classList.toggle("on", !!G.on);
+  el.innerHTML = G.on
+    ? `<span class="refbadge">共通の基準</span> <b>${esc(G.name || "(名前なし)")}</b> · ${sig(G.pos, 6)} ${u} ± ${sig(G.tol, 3)} — 全ファイルで有効`
+    : "共通の基準は未設定です。位置 (と名前) を入れて「共通の基準にして全ファイルに付ける」を押してください。";
 }
 
 /* ---------- reports ---------- */
@@ -1596,7 +1618,7 @@ async function copyRich() {
 const PROJ_APP = "peak-integrator", PROJ_V = 1;
 function snapshotProject() {
   return { app: PROJ_APP, v: PROJ_V, savedAt: new Date().toISOString(),
-    view: S.view, activeId: S.activeId, axis: S.axis, sel: [...S.sel], lineKeys: [...S.lineKeys], figs: S.figs, trendFig: S.trendFig, layout: S.cmpLayout,
+    view: S.view, activeId: S.activeId, axis: S.axis, sel: [...S.sel], lineKeys: [...S.lineKeys], figs: S.figs, trendFig: S.trendFig, layout: S.cmpLayout, gref: S.gref,
     ui: { gtol: $("gtol").value, ctol: $("ctol").value, bRefTol: $("bRefTol").value, qty: $("qty").value, showErr: $("showErr").checked },
     specs: S.specs.map(sp => ({ id: sp.id, name: sp.name, kind: sp.kind, meta: sp.meta, colNames: sp.colNames,
       cols: sp.cols.map(c => Array.from(c, v => (Number.isFinite(v) ? v : null))), ycol: sp.ycol, pt: sp.pt, st: sp.st,
@@ -1642,6 +1664,9 @@ async function restoreProject(P, say, { refit = true } = {}) {
   FIG_NUM.forEach(k => { S.trendFig[k] = numOr(tf[k]); });
   ["xAuto", "yAuto", "grid", "legend"].forEach(k => { S.trendFig[k] = tf[k] !== false; });
   $("trendSet").dataset.sig = "";
+  const g = P.gref || {};
+  S.gref = { on: !!g.on, pos: numOr(g.pos), tol: Number.isFinite(+g.tol) && +g.tol > 0 ? +g.tol : 0.3, name: g.name || "", add: g.add !== false };
+  if (S.gref.on) { $("bRefPos").value = S.gref.pos; $("bRefTol").value = S.gref.tol; $("bRefName").value = S.gref.name; $("bRefAdd").checked = S.gref.add; }
   S.cmpLayout = { show: ["both", "trend", "spectra"].includes(P.layout?.show) ? P.layout.show : "both", cols: P.layout?.cols === 2 ? 2 : 1 };
   $("showErr").checked = ui.showErr !== false;
   S.activeId = S.specs.some(s => s.id === P.activeId) ? P.activeId : S.specs[0]?.id ?? null;
@@ -2161,6 +2186,8 @@ $("fitAllBtn").addEventListener("click", () => bulk("fit"));
 $("detectAllBtn").addEventListener("click", () => bulk("detect"));
 $("openBtn").addEventListener("click", () => $("fileIn").click());
 $("fileIn").addEventListener("change", async e => { if (e.target.files.length) await readFiles([...e.target.files]); e.target.value = ""; });
+// the comparison button sits beside the file tabs in the bar that stays at the top of the screen
+$("cmpBtn").addEventListener("click", () => { S.view = "cmp"; render(); window.scrollTo({ top: 0 }); });
 /* reorder files by dragging their tabs (or Alt + ←/→ on a focused tab) */
 const DRAG_TYPE = "application/x-peak-integrator-file";
 function moveSpec(id, toIndex) {

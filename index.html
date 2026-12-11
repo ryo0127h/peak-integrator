@@ -28,7 +28,10 @@
     </div>
   </header>
 
-  <nav class="tabs" id="tabs" role="tablist" aria-label="ファイルと比較"></nav>
+  <div class="tabbar">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="ファイル"></nav>
+    <button class="tab cmp-tab" id="cmpBtn" type="button" role="tab" aria-selected="false" title="全ファイルのピーク面積を比べる" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M2 13V7M6 13V3M10 13V9M14 13V5" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"/></svg>全データ比較解析</button>
+  </div>
 
   <!-- ===== per-file analysis ===== -->
   <div class="grid" id="viewSpec">
@@ -96,21 +99,17 @@
       </section>
       <section class="bulk">
         <h2>一括処理</h2>
-        <p class="hint">このファイルの内容を、他の全ファイルにコピーしてフィットします。</p>
-        <label class="c"><input id="bSet" type="checkbox" checked>範囲・ベースライン・関数の設定</label>
-        <label class="c"><input id="bPk" type="checkbox" checked>ピークセット (位置・幅)</label>
-        <label class="c"><input id="bRef" type="checkbox" checked>基準ピークの指定</label>
-        <label class="f">ピーク中心の許容ずれ (±)<input id="ctol" type="number" step="any" min="0"></label>
-        <div class="stack">
-          <button id="applyAllBtn" type="button" class="primary">全ファイルに適用してフィット</button>
-          <button id="fitAllBtn" type="button">全ファイルをそれぞれの設定でフィット</button>
-          <button id="detectAllBtn" type="button">全ファイルを自動検出してフィット</button>
-          <button id="alignBtn" type="button">名前と基準を全ファイルにそろえる (再フィットなし)</button>
-          <button id="reportAllBtn" type="button">全ファイルのレポート</button>
+        <div class="bulkblk">
+          <button id="detectAllBtn" type="button" class="primary">全ファイルを一気にフィット</button>
+          <p class="hint">各ファイルで別々にピークを検出し、別々にフィットして積分値を出します。下で共通の基準ピークを決めていれば、各ファイルでその位置のピークを基準にしてからフィットします。</p>
+          <label class="c"><input id="bSameSet" type="checkbox" checked>範囲・ベースライン・関数はこのファイルと同じにする</label>
         </div>
+        <div class="prog" id="bulkProg" hidden><div class="prog-bar" role="progressbar" aria-label="一括処理の進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span class="prog-txt" aria-live="polite"></span></div>
+        <p class="status" id="bulkStatus" role="status"></p>
         <div class="bulkref">
-          <h3>基準ピーク (全ファイル)</h3>
-          <p class="hint">各ファイルで、指定した位置に一番近いピークを基準 (面積 = 1) にして名前を付けます。再フィットはしません。</p>
+          <h3>基準ピーク (全ファイル共通)</h3>
+          <p class="hint">位置と名前を一度決めると、全ファイルで常にこのピークを基準 (面積 = 1) にします。一気にフィットしたとき、ファイルを追加したとき、自動検出し直したときにも自動で付きます。</p>
+          <p class="grefstate" id="grefState"></p>
           <div class="row">
             <label class="f">位置<input id="bRefPos" type="number" step="any" placeholder="例: 28.44"></label>
             <label class="f">探す範囲 (±)<input id="bRefTol" type="number" step="any" min="0"></label>
@@ -119,12 +118,24 @@
           <button id="bRefFromCur" type="button" class="link">このファイルの基準ピークから入れる</button>
           <label class="c"><input id="bRefAdd" type="checkbox" checked>見つからないファイルにはその位置にピークを追加する</label>
           <div class="stack">
-            <button id="bRefApply" type="button">全ファイルの基準をこの位置のピークにする</button>
-            <button id="bRefClear" type="button">全ファイルの基準を解除</button>
+            <button id="bRefApply" type="button">共通の基準にして全ファイルに付ける</button>
+            <button id="bRefClear" type="button">共通の基準をやめる (全ファイルの基準を解除)</button>
           </div>
         </div>
-        <div class="prog" id="bulkProg" hidden><div class="prog-bar" role="progressbar" aria-label="一括処理の進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span class="prog-txt" aria-live="polite"></span></div>
-        <p class="status" id="bulkStatus" role="status"></p>
+        <details class="bulkmore">
+          <summary>そのほかの一括処理</summary>
+          <p class="hint">このファイルの内容を、他の全ファイルにコピーしてフィットします。</p>
+          <label class="c"><input id="bSet" type="checkbox" checked>範囲・ベースライン・関数の設定</label>
+          <label class="c"><input id="bPk" type="checkbox" checked>ピークセット (位置・幅)</label>
+          <label class="c"><input id="bRef" type="checkbox" checked>基準ピークの指定</label>
+          <label class="f">ピーク中心の許容ずれ (±)<input id="ctol" type="number" step="any" min="0"></label>
+          <div class="stack">
+            <button id="applyAllBtn" type="button">このファイルのピークセットを全ファイルに適用してフィット</button>
+            <button id="fitAllBtn" type="button">全ファイルを今のピークのまま再フィット</button>
+            <button id="alignBtn" type="button">名前と基準を全ファイルにそろえる (再フィットなし)</button>
+          </div>
+        </details>
+        <button id="reportAllBtn" type="button">全ファイルのレポート</button>
       </section>
     </aside>
 
@@ -162,7 +173,7 @@
   <!-- ===== comparison ===== -->
   <section id="viewCmp" hidden aria-labelledby="cmpTitle">
     <div class="tblhead">
-      <h2 id="cmpTitle">比較解析</h2>
+      <h2 id="cmpTitle">全データ比較解析</h2>
       <div class="btns">
         <button id="reportCmp" type="button" class="primary">全ファイルのレポート</button>
         <button id="copyWide" type="button">比較表をコピー</button>
