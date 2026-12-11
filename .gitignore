@@ -1,0 +1,14 @@
+﻿# 測定データや解析結果を誤って公開しないための設定
+*.ras
+*.csv
+*.dat
+*.xy
+*.asc
+*.tsv
+*.pij.json
+*.pij
+data/
+results/
+# OS / editor
+Thumbs.db
+.DS_Store

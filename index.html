@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Peak Integrator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.97.0/dist/umd/supabase.js" integrity="sha384-qRSFs/sWgpA39YnhiB3MWWl2wAbW1gSt+ZcLg2rvFNCDCTMuAi3c9aTIt6MvXhDA" crossorigin="anonymous"></script>
+<script src="config.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M1 22 C6 22 7 21 9 14 C10.5 8 11.5 3 13 3 C14.5 3 15.5 8 17 14 C19 21 20 22 25 22" style="fill:none;stroke:var(--accent);stroke-width:2"/><path d="M9 22 L9 14 C10.5 8 11.5 3 13 3 C14.5 3 15.5 8 17 14 L17 22 Z" style="fill:var(--accent);opacity:.25"/></svg>
+      Peak Integrator
+    </div>
+    <div class="count" id="count"></div>
+    <div class="hdr-actions">
+      <button id="acctBtn" type="button" class="acct"><span class="lockdot" id="acctDot" aria-hidden="true"></span><span id="acctTxt">プロジェクト</span></button>
+      <button id="openBtn" type="button">ファイルを追加 (.ras / .csv / .txt)</button>
+      <input id="fileIn" type="file" accept=".ras,.csv,.txt,.dat,.asc,.xy,.tsv" multiple hidden>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" role="tablist" aria-label="ファイルと比較"></nav>
+
+  <!-- ===== per-file analysis ===== -->
+  <div class="grid" id="viewSpec">
+    <aside>
+      <section>
+        <h2>データ</h2>
+        <div class="row">
+          <label class="f">下限<input id="xmin" type="number" step="any"></label>
+          <label class="f">上限<input id="xmax" type="number" step="any"></label>
+        </div>
+        <label class="f" id="ycolBox">y 列
+          <select id="ycol"></select>
+        </label>
+        <button id="splitCols" type="button">残りの列を別ファイルとして追加</button>
+        <label class="f">推移グラフの横軸の値<select id="ptSel"></select></label>
+        <p class="hint" id="ptHint"></p>
+        <label class="c"><input id="invert" type="checkbox">強度の符号を反転 (透過率など)</label>
+        <label class="c"><input id="revx" type="checkbox">x 軸を反転して表示 (IR)</label>
+      </section>
+      <section>
+        <h2>ベースライン</h2>
+        <label class="f">方式
+          <select id="blmode">
+            <option value="als">ALS (曲線、フィット前に差し引き)</option>
+            <option value="linear">直線 (ピークと同時にフィット)</option>
+            <option value="none">なし</option>
+          </select>
+        </label>
+        <div id="alsBox" class="stack">
+          <label class="f">滑らかさ λ = <span class="lamv" id="lamv"></span>
+            <input id="lam" type="range" min="2" max="10" step="0.25">
+          </label>
+          <label class="f">非対称度 p<input id="alsp" type="number" step="0.001" min="0.0001" max="0.5"></label>
+          <p class="hint">ピークの下でベースラインが盛り上がるなら λ を上げ、立ち上がりに追従しないなら下げます。</p>
+        </div>
+      </section>
+      <section>
+        <h2>ピーク</h2>
+        <label class="f">関数
+          <select id="model">
+            <option value="pvoigt">擬Voigt (η もフィット)</option>
+            <option value="gauss">Gauss</option>
+            <option value="lorentz">Lorentz</option>
+          </select>
+        </label>
+        <div class="row">
+          <label class="f">検出しきい値 %<input id="prom" type="number" step="0.5" min="0.1"></label>
+          <label class="f">FWHM 上限<input id="maxw" type="number" step="any" min="0"></label>
+        </div>
+        <div class="btns">
+          <button id="detectBtn" type="button">自動検出</button>
+          <button id="clearBtn" type="button">全ピーク削除</button>
+        </div>
+        <label class="c"><input id="clickAdd" type="checkbox" checked>グラフをクリックしてピーク追加</label>
+        <div class="refbox">
+          <label class="f refpick">基準ピーク (面積 = 1)<select id="refSel"></select></label>
+          <label class="f">基準ピークの名前 (スペクトル上に表示)<input id="refName" type="text" placeholder="例: Si(111)" autocomplete="off"></label>
+        </div>
+        <p class="hint" id="refHint"></p>
+      </section>
+      <section>
+        <button id="fitBtn" class="primary" type="button">このファイルをフィット</button>
+        <div class="prog" id="fitProg" hidden><div class="prog-bar" role="progressbar" aria-label="フィットの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span class="prog-txt" aria-live="polite"></span></div>
+        <p class="status" id="status" role="status"></p>
+      </section>
+      <section class="bulk">
+        <h2>一括処理</h2>
+        <p class="hint">このファイルの内容を、他の全ファイルにコピーしてフィットします。</p>
+        <label class="c"><input id="bSet" type="checkbox" checked>範囲・ベースライン・関数の設定</label>
+        <label class="c"><input id="bPk" type="checkbox" checked>ピークセット (位置・幅)</label>
+        <label class="c"><input id="bRef" type="checkbox" checked>基準ピークの指定</label>
+        <label class="f">ピーク中心の許容ずれ (±)<input id="ctol" type="number" step="any" min="0"></label>
+        <div class="stack">
+          <button id="applyAllBtn" type="button" class="primary">全ファイルに適用してフィット</button>
+          <button id="fitAllBtn" type="button">全ファイルをそれぞれの設定でフィット</button>
+          <button id="detectAllBtn" type="button">全ファイルを自動検出してフィット</button>
+          <button id="alignBtn" type="button">名前と基準を全ファイルにそろえる (再フィットなし)</button>
+          <button id="reportAllBtn" type="button">全ファイルのレポート</button>
+        </div>
+        <div class="bulkref">
+          <h3>基準ピーク (全ファイル)</h3>
+          <p class="hint">各ファイルで、指定した位置に一番近いピークを基準 (面積 = 1) にして名前を付けます。再フィットはしません。</p>
+          <div class="row">
+            <label class="f">位置<input id="bRefPos" type="number" step="any" placeholder="例: 28.44"></label>
+            <label class="f">探す範囲 (±)<input id="bRefTol" type="number" step="any" min="0"></label>
+          </div>
+          <label class="f">名前<input id="bRefName" type="text" placeholder="例: Si(111)" autocomplete="off"></label>
+          <button id="bRefFromCur" type="button" class="link">このファイルの基準ピークから入れる</button>
+          <label class="c"><input id="bRefAdd" type="checkbox" checked>見つからないファイルにはその位置にピークを追加する</label>
+          <div class="stack">
+            <button id="bRefApply" type="button">全ファイルの基準をこの位置のピークにする</button>
+            <button id="bRefClear" type="button">全ファイルの基準を解除</button>
+          </div>
+        </div>
+        <div class="prog" id="bulkProg" hidden><div class="prog-bar" role="progressbar" aria-label="一括処理の進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span class="prog-txt" aria-live="polite"></span></div>
+        <p class="status" id="bulkStatus" role="status"></p>
+      </section>
+    </aside>
+
+    <main>
+      <div class="spec-head"><h1 id="fname">—</h1><span id="fmeta"></span></div>
+      <dl class="stats">
+        <div><dt>R² (ピーク成分)</dt><dd id="sR2">—</dd></div>
+        <div><dt>ピーク数</dt><dd id="sN">—</dd></div>
+        <div><dt>フィット面積の合計</dt><dd id="sSum">—</dd></div>
+        <div><dt>実測 − ベースラインの積分</dt><dd id="sInt">—</dd></div>
+      </dl>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">フィット結果</span><span class="savebar" data-target="plot" data-base="fit"></span></div><div id="plot"></div></div>
+      <div class="tblhead">
+        <h2>ピーク面積</h2>
+        <div class="btns">
+          <button id="reportOne" type="button" class="primary">このファイルのレポート</button>
+          <button id="copyTbl" type="button">表をコピー (Excel 貼り付け用)</button>
+          <button id="copyCurve" type="button">フィット曲線をコピー</button>
+        </div>
+      </div>
+      <p class="refline" id="refLine"></p>
+      <div class="tblwrap">
+        <table>
+          <thead><tr>
+            <th class="l">#</th><th class="l">名前</th><th>基準 (=1)</th><th>中心</th><th>FWHM</th><th>高さ</th><th>η</th>
+            <th>面積</th><th>±1σ</th><th>面積 %</th><th>基準比</th><th>±1σ</th><th></th>
+          </tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <p class="foot">「名前」欄に Si(111) などの名前を入れられます。「基準 (=1)」で選んだピークの面積を 1 として、全ピークの面積比を「基準比」に表示します。面積は −∞〜+∞ の解析積分、誤差は共分散行列からの 1σ で、基準比の誤差には 2 本のピーク間の相関も含みます。</p>
+    </main>
+  </div>
+
+  <!-- ===== comparison ===== -->
+  <section id="viewCmp" hidden aria-labelledby="cmpTitle">
+    <div class="tblhead">
+      <h2 id="cmpTitle">面積の比較</h2>
+      <div class="btns">
+        <button id="reportCmp" type="button" class="primary">全ファイルのレポート</button>
+        <button id="copyWide" type="button">比較表をコピー</button>
+        <button id="copyLong" type="button">縦長形式でコピー</button>
+      </div>
+    </div>
+    <div class="axisbox">
+      <form id="axisForm" class="axisform" novalidate>
+        <h3>推移グラフの横軸を設定</h3>
+        <p class="hint">先に横軸の名前ととりうる値を決め、そのあと各ファイルに値を割り当てます。割り当ては下の表の「横軸」列か、各ファイルのタブでできます。推移グラフには割り当てたファイルだけが表示されます。</p>
+        <div class="axis-grid">
+          <label class="f">名前<input id="axName" type="text" placeholder="例: 反応時間" autocomplete="off"></label>
+          <label class="f">単位 (任意)<input id="axUnit" type="text" placeholder="例: h" autocomplete="off"></label>
+          <label class="f">種類
+            <select id="axKind">
+              <option value="num">数値 (間隔は不ぞろいでもよい)</option>
+              <option value="cat">ラベル (サンプル名など、入力した順に並ぶ)</option>
+            </select>
+          </label>
+        </div>
+        <label class="f">値の一覧 (カンマか改行で区切る)<textarea id="axPts" rows="3" placeholder="例: 0, 6, 12, 24, 48"></textarea></label>
+        <p class="status" id="axMsg" role="status"></p>
+        <div class="btns">
+          <button type="submit" class="primary">横軸を設定</button>
+          <button type="button" id="axCancel" hidden>キャンセル</button>
+        </div>
+      </form>
+      <div id="axisSummary" class="axis-sum" hidden>
+        <div class="axis-txt"><span class="hint">横軸</span><b id="axisTxt"></b><span class="hint" id="assignCount"></span></div>
+        <div class="btns">
+          <button type="button" id="autoAssign">ファイル名から割り当て</button>
+          <button type="button" id="axisEdit">横軸を編集</button>
+        </div>
+      </div>
+    </div>
+    <div class="cmp-top">
+      <label class="f">比較する量
+        <select id="qty">
+          <option value="area">面積</option>
+          <option value="ratio">基準ピークとの面積比</option>
+          <option value="pct">面積 %</option>
+        </select>
+      </label>
+      <label class="f">ピーク対応の許容幅 (±)<input id="gtol" type="number" step="any" min="0"></label>
+      <label class="c"><input id="showErr" type="checkbox" checked>±1σ を表示</label>
+      <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします (中心の差が許容幅以内なら同じピーク)。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。</p>
+      <div class="btns sel-bar">
+        <button type="button" id="selAll" class="primary">すべてのピークを選択</button>
+        <button type="button" id="lineAll">選んだ列をすべて線で結ぶ</button>
+        <button type="button" id="lineNone">線をすべて外す</button>
+        <button type="button" id="selNone">点の選択をすべて解除</button>
+      </div>
+    </div>
+    <p class="cmp-sum" id="cmpSum"></p>
+    <div class="tblwrap"><table id="matrix"></table></div>
+    <div class="plotbox">
+      <div class="figbar"><span class="figbar-t">面積の推移</span><span class="savebar" data-target="trend" data-base="面積の推移"></span></div>
+      <div id="trend" class="cplot"></div><div id="trendEmpty" class="placeholder" hidden></div>
+    </div>
+    <div class="tblhead figs-head">
+      <h2>スペクトルの図</h2>
+      <button id="figAdd" type="button" class="primary">＋ 図を追加</button>
+    </div>
+    <p class="hint">図はいくつでも作れます。図ごとに表示するデータを選び、軸・目盛り・凡例名を設定できます。各図の「画像を保存」で PNG・SVG・JPEG に書き出せます (背景は白、文字は黒)。</p>
+    <div id="figList" class="figlist"></div>
+  </section>
+
+  <section id="viewEmpty" class="empty" hidden>
+    <h2>ファイルがありません</h2>
+    <p>.ras / .csv / .txt を追加すると、ファイルごとの解析タブが開きます。画面へのドロップでも追加できます。</p>
+    <button id="emptyOpen" class="primary" type="button">ファイルを追加</button>
+  </section>
+
+  <textarea id="copybox" hidden readonly aria-label="コピー用テキスト"></textarea>
+</div>
+<div class="modal" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportTitle" hidden>
+  <div class="modal-bar">
+    <b id="reportTitle">レポート</b>
+    <div class="btns">
+      <label class="c"><input id="repImg" type="checkbox" checked>グラフを含める</label>
+      <button id="repCopyRich" type="button" class="primary">Word 用にコピー</button>
+      <button id="repCopyMd" type="button">Markdown をコピー</button>
+      <button id="repCopyTsv" type="button">表をコピー (Excel)</button>
+      <button id="repSave" type="button" hidden>HTML で保存</button>
+      <button id="repSaveMd" type="button" hidden>Markdown で保存</button>
+      <button id="repClose" type="button">閉じる</button>
+    </div>
+    <p class="status" id="repStatus" role="status"></p>
+  </div>
+  <div class="modal-body"><div id="reportView"></div></div>
+</div>
+<div class="dlg-back" id="projDlg" role="dialog" aria-modal="true" aria-labelledby="projTitle" hidden>
+  <div class="dlg">
+    <div class="dlg-head">
+      <h2 id="projTitle">プロジェクトと保存庫</h2>
+      <button id="projClose" type="button">閉じる</button>
+    </div>
+    <p class="dlg-note">保存するデータは、このブラウザの中で暗号化 (AES-256-GCM) してから保存します。パスワードと鍵はブラウザの外に出ないため、保存先には暗号化されたデータしか残りません。パスワードを忘れると復元できません。</p>
+
+    <section class="dlg-sec" id="secAuth" hidden>
+      <h3>ログイン</h3>
+      <p class="hint" id="authInfo"></p>
+      <form id="authForm" class="dlg-form" novalidate>
+        <label class="f">メールアドレス<input id="auEmail" type="email" autocomplete="username"></label>
+        <label class="f">ログインパスワード<input id="auPass" type="password" autocomplete="current-password"></label>
+        <div class="btns">
+          <button type="submit" class="primary">ログイン</button>
+          <button type="button" id="auSignup" hidden>このメールアドレスで新規登録</button>
+          <button type="button" id="auForgot" class="link">ログインパスワードを忘れた</button>
+        </div>
+      </form>
+      <form id="authNewPass" class="dlg-form" novalidate hidden>
+        <label class="f">新しいログインパスワード (8 文字以上)<input id="auNew" type="password" autocomplete="new-password"></label>
+        <div class="btns"><button type="submit" class="primary">ログインパスワードを変更</button><button type="button" id="auNewCancel">やめる</button></div>
+      </form>
+      <div id="authIn" class="btns" hidden><button type="button" id="auChange">ログインパスワードを変更</button><button type="button" id="auOut">ログアウト</button></div>
+      <p class="status" id="authMsg" role="status"></p>
+    </section>
+
+    <section class="dlg-sec" id="secVault">
+      <h3>保存庫 (アカウント)</h3>
+      <p class="hint" id="vaultInfo"></p>
+      <form id="vaultCreate" class="dlg-form" novalidate hidden>
+        <label class="f">表示名 (任意)<input id="vcName" type="text" autocomplete="nickname" placeholder="例: 細川"></label>
+        <label class="f">保存庫のパスワード (8 文字以上)<input id="vcPass" type="password" autocomplete="new-password" minlength="8"></label>
+        <label class="f">パスワードの確認<input id="vcPass2" type="password" autocomplete="new-password"></label>
+        <button type="submit" class="primary">保存庫を作成</button>
+      </form>
+      <form id="vaultUnlock" class="dlg-form" hidden>
+        <label class="f">保存庫のパスワード<input id="vuPass" type="password" autocomplete="current-password"></label>
+        <button type="submit" class="primary">保存庫を開く</button>
+      </form>
+      <div id="vaultOpen" class="btns" hidden><button id="vaultLock" type="button">ロックする</button></div>
+      <p class="status" id="vaultMsg" role="status"></p>
+    </section>
+
+    <section class="dlg-sec" id="secCloud" hidden>
+      <h3>保存した解析</h3>
+      <div class="dlg-form row-save">
+        <label class="f">プロジェクト名<input id="projName" type="text" autocomplete="off"></label>
+        <div class="btns">
+          <button id="projSave" type="button" class="primary">保存</button>
+          <button id="projSaveAs" type="button">別名で保存</button>
+        </div>
+      </div>
+      <p class="status" id="projMsg" role="status"></p>
+      <div class="tblwrap"><table class="projlist"><thead><tr><th class="l">プロジェクト</th><th>ファイル</th><th>保存日時</th><th>サイズ</th><th></th></tr></thead><tbody id="projRows"></tbody></table></div>
+    </section>
+
+    <section class="dlg-sec" id="secFile">
+      <h3>暗号化ファイル (.pij.json)</h3>
+      <p class="hint">今の解析を、パスワードで暗号化した 1 つのファイルとして保存・読み込みします。ファイルが外に出ても、パスワードがなければ中身は読めません。</p>
+      <div class="dlg-form">
+        <label class="c" id="fileUseVaultBox"><input id="fileUseVault" type="checkbox" checked>保存庫と同じパスワードを使う</label>
+        <label class="f" id="filePassBox">ファイルのパスワード (8 文字以上)<input id="filePass" type="password" autocomplete="new-password"></label>
+        <div class="btns">
+          <button id="fileSave" type="button" class="primary">暗号化して保存</button>
+          <button id="fileOpen" type="button">暗号化ファイルを開く</button>
+          <input id="projFileIn" type="file" accept=".json,.pij" hidden>
+        </div>
+      </div>
+      <form id="fileUnlock" class="dlg-form" hidden>
+        <label class="f"><span id="fileUnlockLabel">ファイルのパスワード</span><input id="fuPass" type="password" autocomplete="current-password"></label>
+        <div class="btns"><button type="submit" class="primary">開く</button><button id="fuCancel" type="button">やめる</button></div>
+      </form>
+      <p class="status" id="fileMsg" role="status"></p>
+    </section>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden><span id="toastMsg"></span><button id="undoBtn" type="button">元に戻す</button></div>
+<div class="drop" id="drop" hidden>ここにドロップして追加 (複数可)</div>
+<script src="app.js"></script>
+</body>
+</html>
