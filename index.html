@@ -162,7 +162,7 @@
   <!-- ===== comparison ===== -->
   <section id="viewCmp" hidden aria-labelledby="cmpTitle">
     <div class="tblhead">
-      <h2 id="cmpTitle">面積の比較</h2>
+      <h2 id="cmpTitle">比較解析</h2>
       <div class="btns">
         <button id="reportCmp" type="button" class="primary">全ファイルのレポート</button>
         <button id="copyWide" type="button">比較表をコピー</button>
@@ -208,7 +208,7 @@
       </label>
       <label class="f">ピーク対応の許容幅 (±)<input id="gtol" type="number" step="any" min="0"></label>
       <label class="c"><input id="showErr" type="checkbox" checked>±1σ を表示</label>
-      <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします (中心の差が許容幅以内なら同じピーク)。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。</p>
+      <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします (中心の差が許容幅以内なら同じピーク)。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。ピークが検出されていないファイルは 0 として扱い、推移グラフでは白抜きの点で表示します。</p>
       <div class="btns sel-bar">
         <button type="button" id="selAll" class="primary">すべてのピークを選択</button>
         <button type="button" id="lineAll">選んだ列をすべて線で結ぶ</button>

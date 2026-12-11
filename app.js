@@ -475,7 +475,7 @@ function renderTabs() {
     </div>`;
   });
   tabs.push(`<button class="tab add" type="button" data-addtab="1">＋ 追加</button>`);
-  if (S.specs.length) tabs.push(`<button class="tab cmp-tab" type="button" role="tab" aria-selected="${S.view === "cmp"}" data-cmptab="1">比較表 ›</button>`);
+  if (S.specs.length) tabs.push(`<button class="tab cmp-tab" type="button" role="tab" aria-selected="${S.view === "cmp"}" data-cmptab="1" title="全ファイルのピーク面積を比べる"><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M2 13V7M6 13V3M10 13V9M14 13V5" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"/></svg>比較解析</button>`);
   $("tabs").innerHTML = tabs.join("");
 }
 
@@ -515,7 +515,7 @@ function syncDom(sp) {
   $("prom").value = st.prom; $("maxw").value = Number.isFinite(st.maxw) ? st.maxw : "";
   $("ptSel").innerHTML = S.axis ? ptOptions(sp) : `<option value="">横軸が未設定</option>`;
   $("ptSel").disabled = !S.axis;
-  $("ptHint").textContent = S.axis ? `横軸: ${axisTitle()}` : "「比較表」タブで横軸を設定すると、ここで値を割り当てられます。";
+  $("ptHint").textContent = S.axis ? `横軸: ${axisTitle()}` : "「比較解析」タブで横軸を設定すると、ここで値を割り当てられます。";
   $("alsBox").hidden = st.bl !== "als";
   $("lamv").textContent = "1e" + (+st.lam).toFixed(2).replace(/\.?0+$/, "");
   const multi = sp.cols.length > 2;
@@ -732,6 +732,12 @@ function trendSeries(groups, qty) {
       const q = qtyOf(sp, p, qty);
       if (q) pts.push({ x: S.axis.kind === "num" ? pt.v : pt.label, order: pt.v, v: q.v, e: q.e, file: sp.name, peak: peakName(sp, p.id) });
     }
+    // once a column is on the graph, every fitted file on the axis that lacks this peak counts as 0
+    if (pts.length) for (const sp of S.specs) {
+      const pt = ptOf(sp);
+      if (!sp.fit || !pt || g.map.has(sp.id)) continue;
+      pts.push({ x: S.axis.kind === "num" ? pt.v : pt.label, order: pt.v, v: 0, e: 0, file: sp.name, peak: "検出なし (0)", zero: true });
+    }
     pts.sort((a, b) => a.order - b.order);
     return { k, g, pts, line: groupKeys(g).some(key => S.lineKeys.has(key)) };
   }).filter(s => s.pts.length);
@@ -764,7 +770,11 @@ function renderCompare(keepStatus = false) {
         const p = sp.fit && g.map.get(sp.id), q = p ? qtyOf(sp, p, qty) : null;
         const key = p ? selKey(sp, p) : "", on = p && S.sel.has(key);
         const cls = [refGroups.has(k) ? "refcol" : "", on ? "picked" : ""].join(" ");
-        if (!p) return `<td class="${cls}"><span class="muted-cell">—</span></td>`;
+        if (!p && !sp.fit) return `<td class="${cls}"><span class="muted-cell">—</span></td>`;
+        if (!p) { // fitted, but no peak here: counts as 0, and joins the graph whenever this column does
+          const joins = canPlot && plottableKeys(g).some(k2 => S.sel.has(k2));
+          return `<td class="${cls} zero" title="このファイルではピークが検出されていないため 0 としています。この列の点をグラフに入れると、0 として一緒に表示されます。"><label class="pick"><input type="checkbox" ${joins ? "checked" : ""} disabled aria-label="${esc(sp.name)} の ${esc(groupLabel(g))} は検出なし (0)">0</label></td>`;
+        }
         const val = q ? sig(q.v, 4) + (showErr ? ` <span class="err">±${sig(q.e, 2)}</span>` : "") : '<span class="muted-cell">基準なし</span>';
         return `<td class="${cls}"><label class="pick" title="${canPlot ? "推移グラフに入れる" : "横軸の値を割り当てるとグラフに入れられます"}"><input type="checkbox" data-sel="${key}" ${on ? "checked" : ""} ${canPlot ? "" : "disabled"} aria-label="${esc(sp.name)} の ${esc(groupLabel(g))} をグラフに入れる">${val}</label></td>`;
       }).join("") +
@@ -791,7 +801,8 @@ function renderTrend(qty, fitted, groups) {
   for (const s of series) {
     const color = PALETTE[s.k % PALETTE.length], label = groupLabel(s.g);
     tr.push({ x: s.pts.map(o => o.x), y: s.pts.map(o => o.v), name: esc(label), legendgroup: `g${s.k}`, mode: "markers", type: "scatter",
-      marker: { size: 9, color, line: { width: 1, color: "#ffffff" } },
+      // "not detected" points (0) are drawn as open circles
+      marker: { size: 9, color, symbol: s.pts.map(o => (o.zero ? "circle-open" : "circle")), line: { width: s.pts.map(o => (o.zero ? 2 : 1)), color: s.pts.map(o => (o.zero ? color : "#ffffff")) } },
       error_y: { type: "data", array: s.pts.map(o => o.e), visible: showErr, color, thickness: 1, width: 3 },
       customdata: s.pts.map(o => [o.file, o.peak]), hovertemplate: `%{customdata[0]}<br>%{customdata[1]}: %{y:.4g}<extra></extra>` });
     if (s.line) { // join the points in axis order; several files at one value are joined through their mean
@@ -841,7 +852,8 @@ function ovAxis(title, min, max, step, reversed, grid, warn) {
 
 /* ---------- spectrum figures: any number, each with its own samples and settings ---------- */
 // samples: null = every file (including ones added later); otherwise the chosen file ids
-const figDefaults = () => ({ title: "", samples: null, xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
+// mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
+const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
   xAuto: true, yAuto: true, grid: true, legend: true, offset: true, names: {}, open: false });
 const FIG_NUM = ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], FIG_BOOL = ["xAuto", "yAuto", "grid", "legend", "offset"];
 S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true }); // start with one figure showing every file
@@ -856,6 +868,13 @@ function figCardHTML(f, i, all) {
   return `<article class="figcard" data-fig="${f.id}">
     <div class="fighead">
       <label class="f figname">図の名前<input type="text" data-k="title" value="${esc(f.title)}" placeholder="図 ${i + 1}" autocomplete="off"></label>
+      <label class="f figmode">縦軸の値
+        <select data-k="mode">
+          <option value="raw" ${f.mode === "raw" ? "selected" : ""}>生データ</option>
+          <option value="area" ${f.mode === "area" ? "selected" : ""}>基準ピークの面積で規格化 (面積 = 基準比)</option>
+          <option value="height" ${f.mode === "height" ? "selected" : ""}>基準ピークの高さで規格化 (頂点 = 1)</option>
+        </select>
+      </label>
       <div class="btns">${saveBarHTML(`fig-${f.id}`, figTitle(f, i))}<button type="button" data-figact="dup">複製</button>
         <button type="button" class="danger" data-figact="del" ${S.figs.length === 1 ? "disabled" : ""}>削除</button></div>
     </div>
@@ -896,18 +915,32 @@ function renderFigures(all) {
 function renderFigure(f, i, all) {
   const card = $("figList").querySelector(`[data-fig="${f.id}"]`);
   if (!card) return;
-  const q = k => card.querySelector(`[data-k="${k}"]`), specs = figSpecs(f, all), warns = [];
+  const q = k => card.querySelector(`[data-k="${k}"]`), warns = [];
   const plotDiv = $(`fig-${f.id}`), empty = card.querySelector(".figempty");
-  plotDiv.hidden = !specs.length; empty.hidden = !!specs.length;
   card.querySelector(`[data-figact="del"]`).disabled = S.figs.length === 1;
   card.querySelector(".savebar").dataset.base = figTitle(f, i);
-  if (!specs.length) { Plotly.purge(plotDiv); return; }
+  q("mode").value = f.mode;
+  // normalized views need a fit and a reference peak in each file; files without them are left out and named
+  const chosen = figSpecs(f, all), skipped = [];
+  const series = chosen.map(sp => {
+    if (f.mode === "raw") return { sp, ...working(sp.st, sp) };
+    const F = sp.fit, ref = F?.peaks.find(p => p.id === sp.refId);
+    if (!F || !ref || !(ref.area > 0) || !(ref.h > 0)) { skipped.push(sp.name); return null; }
+    const div = f.mode === "area" ? ref.area : ref.h;
+    return { sp, x: F.x, y: Float64Array.from(F.y, (v, j) => (v - F.baseline[j]) / div) };
+  }).filter(Boolean);
+  const specs = series.map(s => s.sp);
+  plotDiv.hidden = !specs.length; empty.hidden = !!specs.length;
+  empty.textContent = chosen.length ? "規格化するには、表示するファイルをフィットして基準ピーク (面積 = 1) を選んでください。" : "表示するデータを選んでください。";
+  if (skipped.length) warns.push(`基準ピークが無い (またはフィットしていない) ため表示していないファイル: ${skipped.join(", ")}`);
+  if (!specs.length) { Plotly.purge(plotDiv); const m = card.querySelector(".figmsg"); m.textContent = warns.join(" "); m.classList.toggle("warn", warns.length > 0); return; }
   const kind0 = specs[0].kind || "generic";
+  const yBase = f.mode === "area" ? "Normalized intensity (/ A_ref)" : f.mode === "height" ? "Normalized intensity (/ I_ref)" : "Intensity";
   let step = 0;
-  if (f.offset) for (const sp of specs) { const { y } = working(sp.st, sp); if (y.length) step = Math.max(step, 0.35 * (arrMax(y) - arrMin(y))); }
+  if (f.offset) for (const { y } of series) if (y.length) step = Math.max(step, 0.35 * (arrMax(y) - arrMin(y)));
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  const traces = specs.map((sp, k) => {
-    const { x, y } = working(sp.st, sp), ys = Float64Array.from(y, v => v + k * step);
+  const traces = series.map(({ sp, x, y }, k) => {
+    const ys = Float64Array.from(y, v => v + k * step);
     if (x.length) { x0 = Math.min(x0, x[0]); x1 = Math.max(x1, x[x.length - 1]); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys)); }
     return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
   });
@@ -915,12 +948,12 @@ function renderFigure(f, i, all) {
   const nx = f.xAuto && niceAxis(x0, x1, 8, false), ny = f.yAuto && niceAxis(y0, y1, 6, true);
   if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step });
   if (ny) Object.assign(f, { yMin: ny.min, yMax: ny.max, yStep: ny.step });
-  q("xTitle").placeholder = xlabelOf(kind0); q("yTitle").placeholder = step ? "Intensity (offset)" : "Intensity";
+  q("xTitle").placeholder = xlabelOf(kind0); q("yTitle").placeholder = step ? `${yBase} (offset)` : yBase;
   if (!card.contains(document.activeElement)) { // never overwrite a field being edited
     FIG_NUM.forEach(k => { q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
     FIG_BOOL.forEach(k => { q(k).checked = !!f[k]; });
   }
-  const xt = f.xTitle || xlabelOf(kind0), yt = f.yTitle || (step ? "Intensity (offset)" : "Intensity");
+  const xt = f.xTitle || xlabelOf(kind0), yt = f.yTitle || (step ? `${yBase} (offset)` : yBase);
   const xaxis = ovAxis(xt, f.xMin, f.xMax, f.xStep, !!specs[0].st.revx, f.grid, m => warns.push(m));
   const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m));
   const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
@@ -950,7 +983,7 @@ $("figList").addEventListener("change", e => {
     const k = t.dataset.k;
     if (FIG_BOOL.includes(k)) { f[k] = t.checked; t.blur(); }
     else if (FIG_NUM.includes(k)) { f[k] = parseFloat(t.value); f[k.startsWith("x") ? "xAuto" : "yAuto"] = false; }
-    else f[k] = t.value.trim();
+    else { f[k] = t.value.trim(); if (k === "mode") f.yAuto = true; } // a new scale needs a fresh automatic y range
   } else return;
   renderFigures(all);
 });
@@ -1021,7 +1054,10 @@ function wideTSV() {
   for (const sp of fitted) {
     const ref = sp.fit.peaks.find(p => p.id === sp.refId);
     const row = [sp.name, ptText(sp), +sp.fit.r2.toFixed(6), ref ? +ref.c.toPrecision(6) : ""];
-    groups.forEach(g => { const p = g.map.get(sp.id), q = p ? qtyOf(sp, p, qty) : null; row.push(q ? +q.v.toPrecision(8) : ""); if (withErr) row.push(q ? +q.e.toPrecision(4) : ""); });
+    groups.forEach(g => { // a peak this fitted file lacks counts as 0
+      const p = g.map.get(sp.id), q = p ? qtyOf(sp, p, qty) : { v: 0, e: 0 };
+      row.push(q ? +q.v.toPrecision(8) : ""); if (withErr) row.push(q ? +q.e.toPrecision(4) : "");
+    });
     lines.push(row.join("\t"));
   }
   return lines.join("\n");
@@ -1140,7 +1176,7 @@ async function bulk(kind) {
   hideProg("bulkProg");
   setBusy(false);
   setBulk(`${list.length} ファイルを処理しました (${((performance.now() - t0) / 1000).toFixed(1)} 秒)。` +
-    (failed.length ? ` フィットできなかったファイル: ${failed.join(", ")}` : " 「比較表」タブで面積を比べられます。"), failed.length > 0);
+    (failed.length ? ` フィットできなかったファイル: ${failed.join(", ")}` : " 「比較解析」タブで面積を比べられます。"), failed.length > 0);
   render();
 }
 function loadFiles(files, { sample = false } = {}) {
@@ -1350,7 +1386,7 @@ function summaryData(specs) {
     return [sp.name, ptText(sp) || "—", sp.fit ? sp.fit.r2.toFixed(4) : "未フィット", ref ? `${peakLabel(sp, ref.id)} (${sig(ref.c, 5)})` : "—", ref ? sig(ref.area, 6) : "—", sp.fit ? String(sp.fit.peaks.length) : "—"];
   });
   const mHead = ["ファイル", axisTitle(), ...groups.map(groupLabel)];
-  const mRows = fitted.map(sp => [sp.name, ptText(sp) || "—", ...groups.map(g => { const p = g.map.get(sp.id), q = p ? qtyOf(sp, p, qty) : null; return q ? pm(q.v, q.e, 4) : "—"; })]);
+  const mRows = fitted.map(sp => [sp.name, ptText(sp) || "—", ...groups.map(g => { const p = g.map.get(sp.id); if (!p) return "0"; const q = qtyOf(sp, p, qty); return q ? pm(q.v, q.e, 4) : "—"; })]);
   return { qty, list, mHead, mRows };
 }
 async function reportHTML(specs, withImg) {
