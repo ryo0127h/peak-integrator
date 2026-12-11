@@ -114,6 +114,10 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 label.pick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 label.pick input:disabled + * , label.pick:has(input:disabled) { cursor: not-allowed; }
 label.rowsel { display: inline-flex; align-items: center; gap: 3px; margin-left: 10px; font-size: 11px; color: var(--muted); cursor: pointer; vertical-align: middle; }
+.trendpick { display: grid; gap: 6px; padding: 0 6px 8px; }
+.tp-label { font-size: 12px; font-weight: 600; color: var(--ink); }
+.tp-label .hint { font-weight: 400; }
+.trendpick .chip .err { margin-left: 2px; font-size: 11px; }
 td.zero { color: var(--muted); }
 td.zero label.pick { cursor: help; }
 td.picked { background: color-mix(in srgb, var(--accent) 16%, transparent); }
@@ -163,6 +167,13 @@ table.projlist td.name { max-width: 320px; }
 table.projlist td .btns { justify-content: flex-end; flex-wrap: nowrap; }
 table.projlist button { padding: 4px 10px; }
 button.danger { color: var(--warn); border-color: var(--warn); }
+@media print {
+  body.printing-report > *:not(#reportModal) { display: none !important; }
+  body.printing-report #reportModal { position: static; display: block; background: #ffffff; padding: 0; }
+  body.printing-report .modal-bar { display: none !important; }
+  body.printing-report .modal-body { overflow: visible; padding: 0; }
+  body.printing-report .report { border: 0; max-width: none; padding: 0; }
+}
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20;
   display: flex; align-items: center; gap: 14px; max-width: calc(100% - 32px); padding: 10px 12px 10px 16px; border-radius: var(--r);
   background: var(--ink); color: var(--bg); box-shadow: 0 6px 24px rgb(0 0 0 / .25); font-size: 13px; }
@@ -453,7 +464,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
       </label>
       <label class="f">ピーク対応の許容幅 (±)<input id="gtol" type="number" step="any" min="0"></label>
       <label class="c"><input id="showErr" type="checkbox" checked>±1σ を表示</label>
-      <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします (中心の差が許容幅以内なら同じピーク)。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。ピークが検出されていないファイルは 0 として扱い、推移グラフでは白抜きの点で表示します。</p>
+      <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします。中心の差が「許容幅」か「ピーク幅 (FWHM) の半分」の大きい方以内なら同じピークとみなし、同じ名前を付けたピークは多少離れていても同じ列にまとめます。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。ピークが検出されていないファイルは 0 として扱い、推移グラフでは白抜きの点で表示します。</p>
       <div class="btns sel-bar">
         <button type="button" id="selAll" class="primary">すべてのピークを選択</button>
         <button type="button" id="lineAll">選んだ列をすべて線で結ぶ</button>
@@ -465,6 +476,10 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
     <div class="tblwrap"><table id="matrix"></table></div>
     <div class="plotbox">
       <div class="figbar"><span class="figbar-t">面積の推移</span><span class="savebar" data-target="trend" data-base="面積の推移"></span></div>
+      <div class="trendpick">
+        <span class="tp-label">推移グラフに入れるピーク <span class="hint" id="trendPickHint"></span></span>
+        <div class="chips" id="trendChips"></div>
+      </div>
       <div id="trend" class="cplot"></div><div id="trendEmpty" class="placeholder" hidden></div>
     </div>
     <div class="tblhead figs-head">
@@ -493,6 +508,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
       <button id="repCopyTsv" type="button">表をコピー (Excel)</button>
       <button id="repSave" type="button" hidden>HTML で保存</button>
       <button id="repSaveMd" type="button" hidden>Markdown で保存</button>
+      <button id="repPdf" type="button" hidden>PDF に保存 (印刷)</button>
       <button id="repClose" type="button">閉じる</button>
     </div>
     <p class="status" id="repStatus" role="status"></p>
@@ -1256,17 +1272,29 @@ function renderRefLine(sp) {
 
 /* ---------- comparison view ---------- */
 // align peaks across files by center: a new column starts when the gap exceeds tol or the file already has a peak in it
+// Peaks of different files are the same peak when their centres differ by at most max(tolerance, half the wider FWHM),
+// or when they carry the same name the user gave them (then up to 5× that distance). Each file's peaks are matched one-to-one,
+// nearest pairs first, so a file never puts two peaks in one column and a slow drift cannot chain unrelated peaks together.
 function buildGroups(specs, tol) {
-  const items = [];
-  for (const sp of specs) for (const p of sp.fit.peaks) items.push({ sp, p });
-  items.sort((a, b) => a.p.c - b.p.c);
   const gs = [];
-  for (const it of items) {
-    const g = gs[gs.length - 1];
-    if (g && it.p.c - g.mean <= tol && !g.map.has(it.sp.id)) {
-      g.map.set(it.sp.id, it.p); g.sum += it.p.c; g.mean = g.sum / g.map.size;
-    } else gs.push({ map: new Map([[it.sp.id, it.p]]), sum: it.p.c, mean: it.p.c });
+  const add = (g, sp, p) => {
+    g.map.set(sp.id, p); g.sum += p.c; g.wsum += p.w; g.mean = g.sum / g.map.size; g.w = g.wsum / g.map.size;
+    g.lo = Math.min(g.lo, p.c); g.hi = Math.max(g.hi, p.c);
+    const nm = customName(sp, p.id); if (nm) g.names.add(nm);
+  };
+  for (const sp of specs) {
+    const peaks = sp.fit.peaks, pairs = [];
+    peaks.forEach((p, i) => gs.forEach((g, j) => {
+      const d = Math.abs(p.c - g.mean), thr = Math.max(tol, 0.5 * Math.max(p.w, g.w));
+      const nm = customName(sp, p.id), sameName = !!nm && g.names.has(nm);
+      if (d <= thr || (sameName && d <= 5 * thr)) pairs.push({ i, j, d: sameName ? d - 1e9 : d }); // a shared name wins first
+    }));
+    pairs.sort((a, b) => a.d - b.d);
+    const usedP = new Set(), usedG = new Set();
+    for (const { i, j } of pairs) { if (usedP.has(i) || usedG.has(j)) continue; usedP.add(i); usedG.add(j); add(gs[j], sp, peaks[i]); }
+    peaks.forEach((p, i) => { if (!usedP.has(i)) { const g = { map: new Map(), sum: 0, wsum: 0, mean: p.c, w: p.w, lo: p.c, hi: p.c, names: new Set() }; add(g, sp, p); gs.push(g); } });
   }
+  gs.sort((a, b) => a.mean - b.mean);
   for (const g of gs) { // column name = the most common peak name in the column
     const cnt = {};
     for (const [sid, p] of g.map) { const nm = customName(S.specs.find(s => s.id === sid), p.id); if (nm) cnt[nm] = (cnt[nm] || 0) + 1; }
@@ -1375,7 +1403,7 @@ function renderCompare(keepStatus = false) {
   let html = `<thead><tr><th class="l">ファイル</th><th class="l">${esc(axisTitle())}</th><th>R²</th><th>基準ピーク</th>` +
     groups.map((g, k) => {
       const keys = plottableKeys(g), all = keys.length && keys.every(key => S.sel.has(key)), line = groupKeys(g).some(key => S.lineKeys.has(key));
-      return `<th class="${refGroups.has(k) ? "refcol" : ""}">${refGroups.has(k) ? '<span class="refbadge">基準 = 1</span><br>' : ""}<span class="sw" style="background:${PALETTE[k % PALETTE.length]}"></span>${g.name ? esc(g.name) + "<br>" : ""}${sig(g.mean, 5)}<br><span class="err">${g.map.size}/${fitted.length}</span>
+      return `<th class="${refGroups.has(k) ? "refcol" : ""}" title="中心 ${sig(g.lo, 6)}〜${sig(g.hi, 6)} (${g.map.size} ファイル) を同じピークとしています">${refGroups.has(k) ? '<span class="refbadge">基準 = 1</span><br>' : ""}<span class="sw" style="background:${PALETTE[k % PALETTE.length]}"></span>${g.name ? esc(g.name) + "<br>" : ""}${sig(g.mean, 5)}<br><span class="err">${g.map.size}/${fitted.length}</span>
         <div class="colctl"><label title="横軸を割り当てた全ファイルのこのピークをグラフに入れる"><input type="checkbox" data-colsel="${k}" ${all ? "checked" : ""} ${keys.length ? "" : "disabled"}>全選択</label><label title="このピークの点を横軸の順に線で結ぶ"><input type="checkbox" data-line="${k}" ${line ? "checked" : ""}>線</label></div></th>`;
     }).join("") +
     `<th></th></tr></thead><tbody>`;
@@ -1404,9 +1432,28 @@ function renderCompare(keepStatus = false) {
   }
   if (!fitted.length) html += `<tr><td class="l muted-cell" colspan="${groups.length + 5}">まだフィットしたファイルがありません。各ファイルのタブでフィットするか、「全ファイルに適用してフィット」を使ってください。</td></tr>`;
   $("matrix").innerHTML = html + "</tbody>";
+  renderTrendChips(groups, fitted);
   renderTrend(qty, fitted, groups);
   renderFigures(specs);
 }
+// every peak found in any compared file is offered here; picking one adds it for every file on the axis (files without it count as 0)
+function renderTrendChips(groups, fitted) {
+  const axisOK = !!S.axis && S.specs.some(sp => ptOf(sp));
+  $("trendChips").innerHTML = groups.length ? groups.map((g, k) => {
+    const keys = plottableKeys(g), on = keys.filter(x => S.sel.has(x)).length;
+    return `<label class="chip" title="中心 ${sig(g.lo, 6)}〜${sig(g.hi, 6)} を同じピークとしています · ${g.map.size} / ${fitted.length} ファイルで検出">
+      <input type="checkbox" data-gpick="${k}" ${keys.length && on === keys.length ? "checked" : ""} ${axisOK && keys.length ? "" : "disabled"} data-partial="${on > 0 && on < keys.length ? 1 : 0}">
+      <span class="sw2" style="background:${PALETTE[k % PALETTE.length]}"></span>${esc(groupLabel(g))}<span class="err">${g.map.size}/${fitted.length}</span></label>`;
+  }).join("") : '<span class="hint">フィット済みのファイルがありません。</span>';
+  $("trendChips").querySelectorAll('[data-partial="1"]').forEach(el => { el.indeterminate = true; }); // some files of this peak picked
+  $("trendPickHint").textContent = !S.axis ? "(横軸を設定すると選べます)" : !axisOK ? "(ファイルに横軸の値を割り当てると選べます)" : "(クリックで追加・解除。少しずれた同じピークは 1 つにまとめています)";
+}
+$("trendChips").addEventListener("change", e => {
+  const g = S.lastGroups[+e.target.dataset.gpick];
+  if (!g) return;
+  plottableKeys(g).forEach(k => (e.target.checked ? S.sel.add(k) : S.sel.delete(k)));
+  renderCompare();
+});
 function renderTrend(qty, fitted, groups) {
   const { ax, layout } = plotBase();
   const series = S.axis ? trendSeries(groups, qty) : [];
@@ -1655,10 +1702,9 @@ async function exportPlot(target, base, fmt, scale) {
   }
   if (lay.legend) lay.legend.font = { ...(lay.legend.font || {}), color: "#000000" };
   if (lay.title?.font) lay.title.font.color = "#18222b";
+  const name = `${(base || "graph").replace(/[\\/:*?"<>|]+/g, "_")}_${fmtDate(new Date()).replace(/[: ]/g, "-")}.${fmt === "jpeg" ? "jpg" : fmt}`;
   try {
-    const url = await Plotly.toImage({ data: gd.data, layout: lay }, { format: fmt, width: w, height: h, scale: fmt === "svg" ? 1 : scale });
-    const name = `${(base || "graph").replace(/[\\/:*?"<>|]+/g, "_")}_${fmtDate(new Date()).replace(/[: ]/g, "-")}.${fmt === "jpeg" ? "jpg" : fmt}`;
-    await saveFile(name, dataUrlToBlob(url), "", toastSay);
+    await saveFile(name, async () => dataUrlToBlob(await Plotly.toImage({ data: gd.data, layout: lay }, { format: fmt, width: w, height: h, scale: fmt === "svg" ? 1 : scale })), "", toastSay);
   } catch { toastSay("画像を作れませんでした。"); }
 }
 document.addEventListener("click", e => {
@@ -1817,7 +1863,7 @@ function loadFiles(files, { sample = false } = {}) {
   if (fresh) {
     const k = added[0].kind, x = added[0].x;
     $("ctol").value = k === "xrd" ? 0.1 : k === "ir" ? 5 : +((x[x.length - 1] - x[0]) * 0.005).toPrecision(2);
-    $("gtol").value = k === "xrd" ? 0.15 : k === "ir" ? 8 : +((x[x.length - 1] - x[0]) * 0.008).toPrecision(2);
+    $("gtol").value = k === "xrd" ? 0.2 : k === "ir" ? 8 : +((x[x.length - 1] - x[0]) * 0.008).toPrecision(2);
     $("bRefTol").value = k === "xrd" ? 0.3 : k === "ir" ? 10 : +((x[x.length - 1] - x[0]) * 0.01).toPrecision(2);
   }
   added.forEach(detectSpec);
@@ -2435,14 +2481,15 @@ async function fileSave() {
   if (!useVault && pass.length < 8) { sayFile("ファイルのパスワードを 8 文字以上で入れてください。", true); return; }
   CLOUD.busy = true; renderProjectDialog();
   try {
-    sayFile("暗号化しています…");
-    let key, salt, iter;
-    if (useVault) { key = CLOUD.key; salt = CLOUD.vault.salt; iter = CLOUD.vault.iter; }
-    else { const s = crypto.getRandomValues(new Uint8Array(16)); key = await deriveKey(pass, s, KDF_ITER); salt = b64(s); iter = KDF_ITER; }
-    const box = await sealJSON(snapshotProject(), key);
-    const file = { format: "peak-integrator-project", v: PROJ_V, enc: { alg: "AES-256-GCM", kdf: "PBKDF2-SHA256", iter, salt, iv: box.iv, z: box.z }, data: box.ct };
     const name = ($("projName").value.trim() || defaultProjName()).replace(/[\\/:*?"<>|]+/g, "_");
-    await saveFile(`${name}.pij.json`, JSON.stringify(file), "パスワードがないと開けません。", sayFile);
+    await saveFile(`${name}.pij.json`, async () => { // encrypted only after the save location is chosen
+      sayFile("暗号化しています…");
+      let key, salt, iter;
+      if (useVault) { key = CLOUD.key; salt = CLOUD.vault.salt; iter = CLOUD.vault.iter; }
+      else { const s = crypto.getRandomValues(new Uint8Array(16)); key = await deriveKey(pass, s, KDF_ITER); salt = b64(s); iter = KDF_ITER; }
+      const box = await sealJSON(snapshotProject(), key);
+      return JSON.stringify({ format: "peak-integrator-project", v: PROJ_V, enc: { alg: "AES-256-GCM", kdf: "PBKDF2-SHA256", iter, salt, iv: box.iv, z: box.z }, data: box.ct });
+    }, "パスワードがないと開けません。", sayFile);
     $("filePass").value = "";
   } catch { sayFile("暗号化ファイルを作れませんでした。", true); }
   CLOUD.busy = false; renderProjectDialog();
@@ -2774,9 +2821,45 @@ $("repCopyTsv").addEventListener("click", () => copyText(reportSpecs.filter(s =>
 let DL = null;
 (async () => { try { DL = (await window.claude?.use?.("downloads")) || null; } catch { DL = null; } updateSaveButtons(); })();
 const canSave = () => !!DL || location.protocol === "file:" || !window.claude; // the standalone site downloads directly
-function updateSaveButtons() { ["repSave", "repSaveMd"].forEach(id => { $(id).hidden = !canSave(); }); renderProjectDialog?.(); }
+function updateSaveButtons() {
+  ["repSave", "repSaveMd"].forEach(id => { $(id).hidden = !canSave(); });
+  $("repPdf").hidden = !!window.claude; // claude.ai cannot open the print dialog; the standalone and local copies can
+  renderProjectDialog?.();
+}
+// PDF: print only the report; in the print dialog choose "Save as PDF", which also lets the user pick where it goes
+$("repPdf").addEventListener("click", () => {
+  document.body.classList.add("printing-report");
+  repStatus("印刷画面の送信先で「PDF に保存」を選ぶと、保存先を選んで PDF にできます。");
+  window.print();
+});
+window.addEventListener("afterprint", () => document.body.classList.remove("printing-report"));
 const reportFileName = ext => `peak_report_${fmtDate(new Date()).replace(/[: ]/g, "-")}.${ext}`;
+// On the standalone site in Chrome / Edge every save opens the system "Save as" dialog, so the user picks folder and name
+// (the dialog remembers the last folder). It must open while the click still counts as the user's gesture, so it opens
+// first and the file is produced afterwards: `data` may be the contents, or a function that makes them.
+const SAVE_TYPES = { png: ["image/png", "PNG 画像"], svg: ["image/svg+xml", "SVG 画像"], jpg: ["image/jpeg", "JPEG 画像"],
+  html: ["text/html", "HTML ファイル"], md: ["text/markdown", "Markdown ファイル"], json: ["application/json", "暗号化プロジェクト"] };
+const canPickFolder = () => typeof window.showSaveFilePicker === "function" && !window.claude && window.isSecureContext;
 async function saveFile(filename, data, note, say = repStatus) {
+  const make = async () => (typeof data === "function" ? await data() : data);
+  if (canPickFolder()) {
+    let handle;
+    try {
+      const ext = filename.split(".").pop().toLowerCase(), [mime, desc] = SAVE_TYPES[ext] || ["application/octet-stream", "ファイル"];
+      handle = await window.showSaveFilePicker({ suggestedName: filename, id: "peak-integrator", startIn: "downloads", types: [{ description: desc, accept: { [mime]: ["." + ext] } }] });
+    } catch (e) {
+      if (e?.name === "AbortError") { say("保存をキャンセルしました。"); return false; }
+      handle = null; // the dialog is unavailable here: fall back to an ordinary download below
+    }
+    if (handle) {
+      try {
+        const body = await make(), w = await handle.createWritable();
+        await w.write(body instanceof Blob ? body : new Blob([body])); await w.close();
+        say(`${handle.name} を保存しました。${note}`); return true;
+      } catch { say("ファイルを書き込めませんでした。保存先を変えてもう一度試してください。", true); return false; }
+    }
+  }
+  data = await make();
   if (DL) {
     try { await DL.save({ filename, data }); say(`${filename} を保存しました。${note}`); return true; }
     catch (e) {

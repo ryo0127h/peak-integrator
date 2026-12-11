@@ -112,6 +112,10 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 label.pick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 label.pick input:disabled + * , label.pick:has(input:disabled) { cursor: not-allowed; }
 label.rowsel { display: inline-flex; align-items: center; gap: 3px; margin-left: 10px; font-size: 11px; color: var(--muted); cursor: pointer; vertical-align: middle; }
+.trendpick { display: grid; gap: 6px; padding: 0 6px 8px; }
+.tp-label { font-size: 12px; font-weight: 600; color: var(--ink); }
+.tp-label .hint { font-weight: 400; }
+.trendpick .chip .err { margin-left: 2px; font-size: 11px; }
 td.zero { color: var(--muted); }
 td.zero label.pick { cursor: help; }
 td.picked { background: color-mix(in srgb, var(--accent) 16%, transparent); }
@@ -161,6 +165,13 @@ table.projlist td.name { max-width: 320px; }
 table.projlist td .btns { justify-content: flex-end; flex-wrap: nowrap; }
 table.projlist button { padding: 4px 10px; }
 button.danger { color: var(--warn); border-color: var(--warn); }
+@media print {
+  body.printing-report > *:not(#reportModal) { display: none !important; }
+  body.printing-report #reportModal { position: static; display: block; background: #ffffff; padding: 0; }
+  body.printing-report .modal-bar { display: none !important; }
+  body.printing-report .modal-body { overflow: visible; padding: 0; }
+  body.printing-report .report { border: 0; max-width: none; padding: 0; }
+}
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20;
   display: flex; align-items: center; gap: 14px; max-width: calc(100% - 32px); padding: 10px 12px 10px 16px; border-radius: var(--r);
   background: var(--ink); color: var(--bg); box-shadow: 0 6px 24px rgb(0 0 0 / .25); font-size: 13px; }

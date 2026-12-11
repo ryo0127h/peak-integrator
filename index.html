@@ -208,7 +208,7 @@
       </label>
       <label class="f">ピーク対応の許容幅 (±)<input id="gtol" type="number" step="any" min="0"></label>
       <label class="c"><input id="showErr" type="checkbox" checked>±1σ を表示</label>
-      <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします (中心の差が許容幅以内なら同じピーク)。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。ピークが検出されていないファイルは 0 として扱い、推移グラフでは白抜きの点で表示します。</p>
+      <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします。中心の差が「許容幅」か「ピーク幅 (FWHM) の半分」の大きい方以内なら同じピークとみなし、同じ名前を付けたピークは多少離れていても同じ列にまとめます。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。ピークが検出されていないファイルは 0 として扱い、推移グラフでは白抜きの点で表示します。</p>
       <div class="btns sel-bar">
         <button type="button" id="selAll" class="primary">すべてのピークを選択</button>
         <button type="button" id="lineAll">選んだ列をすべて線で結ぶ</button>
@@ -220,6 +220,10 @@
     <div class="tblwrap"><table id="matrix"></table></div>
     <div class="plotbox">
       <div class="figbar"><span class="figbar-t">面積の推移</span><span class="savebar" data-target="trend" data-base="面積の推移"></span></div>
+      <div class="trendpick">
+        <span class="tp-label">推移グラフに入れるピーク <span class="hint" id="trendPickHint"></span></span>
+        <div class="chips" id="trendChips"></div>
+      </div>
       <div id="trend" class="cplot"></div><div id="trendEmpty" class="placeholder" hidden></div>
     </div>
     <div class="tblhead figs-head">
@@ -248,6 +252,7 @@
       <button id="repCopyTsv" type="button">表をコピー (Excel)</button>
       <button id="repSave" type="button" hidden>HTML で保存</button>
       <button id="repSaveMd" type="button" hidden>Markdown で保存</button>
+      <button id="repPdf" type="button" hidden>PDF に保存 (印刷)</button>
       <button id="repClose" type="button">閉じる</button>
     </div>
     <p class="status" id="repStatus" role="status"></p>
