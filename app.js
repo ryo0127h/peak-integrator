@@ -397,7 +397,8 @@ const ptOf = sp => S.axis?.points.find(p => p.id === sp.pt) || null;
 const ptText = sp => ptOf(sp)?.label ?? "";
 const ptIndex = sp => { const i = S.axis ? S.axis.points.findIndex(p => p.id === sp.pt) : -1; return i < 0 ? Infinity : i; };
 // files follow the axis order; unassigned files go last in the order they were added
-const sortedSpecs = () => [...S.specs].sort((a, b) => (ptIndex(a) - ptIndex(b)) || a.id - b.id);
+// axis order first; otherwise (and among files sharing an axis value) the tab order the user arranged
+const sortedSpecs = () => S.specs.map((sp, i) => [sp, i]).sort((a, b) => (ptIndex(a[0]) - ptIndex(b[0])) || a[1] - b[1]).map(([sp]) => sp);
 const ptOptions = sp => `<option value="">未割り当て</option>` + (S.axis?.points || []).map(p => `<option value="${p.id}" ${p.id === sp.pt ? "selected" : ""}>${esc(p.label)}${S.axis.unit ? " " + esc(S.axis.unit) : ""}</option>`).join("");
 const metaTxt = sp => `${metaLine(sp)} · ${sp.x.length} 点 · ${sig(sp.x[0], 5)}–${sig(sp.x[sp.x.length - 1], 5)}`;
 
@@ -467,7 +468,7 @@ function render() {
 function renderTabs() {
   const tabs = S.specs.map(sp => {
     const sel = S.view === "spec" && sp.id === S.activeId;
-    return `<div class="tabitem ${sel ? "sel" : ""}">
+    return `<div class="tabitem ${sel ? "sel" : ""}" draggable="true" data-drag="${sp.id}" title="ドラッグで順番を変えられます (Alt + ← / → でも移動)">
       <button class="tab" type="button" role="tab" aria-selected="${sel}" data-tab="${sp.id}" title="${esc(sp.name)}">
         <span class="dot ${sp.fit ? "on" : ""}" aria-hidden="true"></span><span class="nm">${esc(sp.name)}</span></button>
       <button class="tabx" type="button" data-close="${sp.id}" aria-label="${esc(sp.name)} を閉じる" title="閉じる">×</button>
@@ -539,7 +540,7 @@ function renderSpec({ skipTable = false } = {}) {
   if (!x.length) { setStatus("この範囲にデータがありません。下限・上限を見直してください。", true); return; }
   const base = F ? F.baseline : prelim(x, y, st).guess;
   const { ax, layout, muted } = plotBase();
-  const traces = [{ x, y, mode: "markers", type: "scattergl", name: "data", marker: { size: 3, color: css("--data") }, hovertemplate: "%{x:.4f}, %{y:.5g}<extra></extra>" }];
+  const traces = [{ x, y, mode: "markers", type: "scatter", name: "data", marker: { size: 3, color: css("--data") }, hovertemplate: "%{x:.4f}, %{y:.5g}<extra></extra>" }];
   if (st.bl !== "none") traces.push({ x, y: base, mode: "lines", name: "baseline", line: { color: muted, dash: "dash", width: 1 }, hoverinfo: "skip" });
   const ann = [], accent = css("--accent");
   if (F) {
@@ -908,7 +909,7 @@ function renderFigure(f, i, all) {
   const traces = specs.map((sp, k) => {
     const { x, y } = working(sp.st, sp), ys = Float64Array.from(y, v => v + k * step);
     if (x.length) { x0 = Math.min(x0, x[0]); x1 = Math.max(x1, x[x.length - 1]); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys)); }
-    return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), mode: "lines", type: "scattergl", line: { width: 1, color: colorOfSpec(sp, all) } };
+    return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
   });
   // automatic axes take nice numbers from the data and show them in the form
   const nx = f.xAuto && niceAxis(x0, x1, 8, false), ny = f.yAuto && niceAxis(y0, y1, 6, true);
@@ -1899,6 +1900,48 @@ $("fitAllBtn").addEventListener("click", () => bulk("fit"));
 $("detectAllBtn").addEventListener("click", () => bulk("detect"));
 $("openBtn").addEventListener("click", () => $("fileIn").click());
 $("fileIn").addEventListener("change", async e => { if (e.target.files.length) await readFiles([...e.target.files]); e.target.value = ""; });
+/* reorder files by dragging their tabs (or Alt + ←/→ on a focused tab) */
+const DRAG_TYPE = "application/x-peak-integrator-file";
+function moveSpec(id, toIndex) {
+  const from = S.specs.findIndex(s => s.id === id);
+  if (from < 0) return;
+  const [sp] = S.specs.splice(from, 1);
+  S.specs.splice(Math.max(0, Math.min(toIndex > from ? toIndex - 1 : toIndex, S.specs.length)), 0, sp);
+  render();
+}
+const clearDropMarks = () => $("tabs").querySelectorAll(".drop-before, .drop-after, .dragging").forEach(el => el.classList.remove("drop-before", "drop-after", "dragging"));
+$("tabs").addEventListener("dragstart", e => {
+  const item = e.target.closest?.("[data-drag]");
+  if (!item || S.fitting) { e.preventDefault(); return; }
+  e.dataTransfer.setData(DRAG_TYPE, item.dataset.drag);
+  e.dataTransfer.effectAllowed = "move";
+  item.classList.add("dragging");
+});
+$("tabs").addEventListener("dragover", e => {
+  if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = "move";
+  const item = e.target.closest("[data-drag]");
+  $("tabs").querySelectorAll(".drop-before, .drop-after").forEach(el => el.classList.remove("drop-before", "drop-after"));
+  if (item) { const r = item.getBoundingClientRect(); item.classList.add(e.clientX < r.left + r.width / 2 ? "drop-before" : "drop-after"); }
+});
+$("tabs").addEventListener("drop", e => {
+  if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = +e.dataTransfer.getData(DRAG_TYPE), item = e.target.closest("[data-drag]");
+  clearDropMarks();
+  if (!item) { moveSpec(id, S.specs.length); return; } // dropped past the last tab
+  const r = item.getBoundingClientRect(), at = S.specs.findIndex(s => s.id === +item.dataset.drag);
+  moveSpec(id, e.clientX < r.left + r.width / 2 ? at : at + 1);
+});
+$("tabs").addEventListener("dragend", clearDropMarks);
+$("tabs").addEventListener("keydown", e => {
+  const t = e.target.closest("[data-tab]");
+  if (!t || !e.altKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  e.preventDefault();
+  const id = +t.dataset.tab, i = S.specs.findIndex(s => s.id === id);
+  moveSpec(id, e.key === "ArrowLeft" ? i - 1 : i + 2);
+  $("tabs").querySelector(`[data-tab="${id}"]`)?.focus();
+});
 $("tabs").addEventListener("click", e => {
   const t = e.target.closest("button");
   if (!t) return;

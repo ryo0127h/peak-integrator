@@ -50,7 +50,10 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .tab .nm { overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; }
 .dot.on { background: var(--accent); border-color: var(--accent); }
-.tabitem { display: flex; align-items: center; max-width: 260px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; margin-bottom: -1px; }
+.tabitem { display: flex; align-items: center; max-width: 260px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; margin-bottom: -1px; cursor: grab; }
+.tabitem.dragging { opacity: .45; }
+.tabitem.drop-before { box-shadow: inset 3px 0 0 var(--accent); }
+.tabitem.drop-after { box-shadow: inset -3px 0 0 var(--accent); }
 .tabitem.sel { background: var(--panel); border-color: var(--line); }
 .tabitem .tab, .tabitem .tab[aria-selected="true"] { border: 0; margin: 0; background: transparent; padding-right: 4px; min-width: 0; }
 .tabx { border: 0; background: transparent; color: var(--muted); padding: 3px 6px; margin-right: 4px; border-radius: 4px; font-size: 14px; line-height: 1; flex: none; }
