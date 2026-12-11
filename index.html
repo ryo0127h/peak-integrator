@@ -206,7 +206,7 @@
           <option value="pct">面積 %</option>
         </select>
       </label>
-      <label class="f">ピーク対応の許容幅 (±)<input id="gtol" type="number" step="any" min="0"></label>
+      <label class="f">ピーク対応の許容幅 (±)<input id="gtol" type="number" step="any" min="0" value="0.5"></label>
       <label class="c"><input id="showErr" type="checkbox" checked>±1σ を表示</label>
       <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします。中心の差が「許容幅」か「ピーク幅 (FWHM) の半分」の大きい方以内なら同じピークとみなし、同じ名前を付けたピークは多少離れていても同じ列にまとめます。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。ピークが検出されていないファイルは 0 として扱い、推移グラフでは白抜きの点で表示します。</p>
       <div class="btns sel-bar">
@@ -218,20 +218,39 @@
     </div>
     <p class="cmp-sum" id="cmpSum"></p>
     <div class="tblwrap"><table id="matrix"></table></div>
-    <div class="plotbox">
-      <div class="figbar"><span class="figbar-t">面積の推移</span><span class="savebar" data-target="trend" data-base="面積の推移"></span></div>
-      <div class="trendpick">
-        <span class="tp-label">推移グラフに入れるピーク <span class="hint" id="trendPickHint"></span></span>
-        <div class="chips" id="trendChips"></div>
-      </div>
-      <div id="trend" class="cplot"></div><div id="trendEmpty" class="placeholder" hidden></div>
-    </div>
     <div class="tblhead figs-head">
-      <h2>スペクトルの図</h2>
-      <button id="figAdd" type="button" class="primary">＋ 図を追加</button>
+      <h2>グラフ</h2>
+      <div class="layoutbar">
+        <span class="lb-label">表示</span>
+        <div class="seg" role="group" aria-label="表示するグラフ">
+          <button type="button" data-show="both">両方</button>
+          <button type="button" data-show="trend">面積の推移</button>
+          <button type="button" data-show="spectra">スペクトルの図</button>
+        </div>
+        <span class="lb-label">並べ方</span>
+        <div class="seg" role="group" aria-label="グラフの並べ方">
+          <button type="button" data-cols="1">縦に並べる</button>
+          <button type="button" data-cols="2">横に並べる</button>
+        </div>
+        <button id="figAdd" type="button" class="primary">＋ スペクトルの図を追加</button>
+      </div>
     </div>
-    <p class="hint">図はいくつでも作れます。図ごとに表示するデータを選び、軸・目盛り・凡例名を設定できます。各図の「画像を保存」で PNG・SVG・JPEG に書き出せます (背景は白、文字は黒)。</p>
-    <div id="figList" class="figlist"></div>
+    <p class="hint">スペクトルの図はいくつでも作れ、図ごとに表示するデータを選べます。どのグラフも軸・目盛り・凡例名を設定でき、「画像を保存」で PNG・SVG・JPEG に書き出せます (背景は白、文字は黒)。</p>
+    <div id="cmpGraphs" class="graphs">
+      <article class="figcard" data-fig="trend" id="trendCard">
+        <div class="fighead">
+          <label class="f figname">グラフの名前<input type="text" data-k="title" placeholder="面積の推移" autocomplete="off"></label>
+          <div class="btns"><span class="savebar" data-target="trend" data-base="面積の推移"></span></div>
+        </div>
+        <div class="trendpick">
+          <span class="tp-label">推移グラフに入れるピーク <span class="hint" id="trendPickHint"></span></span>
+          <div class="chips" id="trendChips"></div>
+        </div>
+        <div class="plotbox figure"><div id="trend" class="cplot"></div><div id="trendEmpty" class="placeholder" hidden></div></div>
+        <details class="ovset" id="trendSet"></details>
+      </article>
+      <div id="figList" class="figlist"></div>
+    </div>
   </section>
 
   <section id="viewEmpty" class="empty" hidden>

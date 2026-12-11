@@ -80,7 +80,18 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .savebar { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .savebar select { width: auto; padding: 4px 6px; font-size: 12px; }
 .savebar button { padding: 5px 10px; font-size: 12px; }
-.figs-head { margin-top: 8px; }
+.figs-head { margin-top: 8px; align-items: center; }
+.layoutbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.lb-label { font-size: 12px; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 6px 12px; background: var(--panel); color: var(--ink); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.graphs { display: grid; gap: 18px; min-width: 0; }
+.graphs.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.graphs.cols-2 > #figList { display: contents; } /* figure cards flow into the same two-column grid as the trend graph */
+@media (max-width: 1000px) { .graphs.cols-2 { grid-template-columns: minmax(0, 1fr); } }
+.graphs.cols-2 .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .figlist { display: grid; gap: 18px; }
 .figcard { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; min-width: 0; }
 .fighead { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; justify-content: space-between; }
@@ -462,7 +473,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
           <option value="pct">面積 %</option>
         </select>
       </label>
-      <label class="f">ピーク対応の許容幅 (±)<input id="gtol" type="number" step="any" min="0"></label>
+      <label class="f">ピーク対応の許容幅 (±)<input id="gtol" type="number" step="any" min="0" value="0.5"></label>
       <label class="c"><input id="showErr" type="checkbox" checked>±1σ を表示</label>
       <p class="hint grow">各ファイルで求めたピークを中心位置でそろえて列にします。中心の差が「許容幅」か「ピーク幅 (FWHM) の半分」の大きい方以内なら同じピークとみなし、同じ名前を付けたピークは多少離れていても同じ列にまとめます。セルのチェックで推移グラフに入れる点を選び、列見出しの「線」でその列の点を結びます。ピークが検出されていないファイルは 0 として扱い、推移グラフでは白抜きの点で表示します。</p>
       <div class="btns sel-bar">
@@ -474,20 +485,39 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
     </div>
     <p class="cmp-sum" id="cmpSum"></p>
     <div class="tblwrap"><table id="matrix"></table></div>
-    <div class="plotbox">
-      <div class="figbar"><span class="figbar-t">面積の推移</span><span class="savebar" data-target="trend" data-base="面積の推移"></span></div>
-      <div class="trendpick">
-        <span class="tp-label">推移グラフに入れるピーク <span class="hint" id="trendPickHint"></span></span>
-        <div class="chips" id="trendChips"></div>
-      </div>
-      <div id="trend" class="cplot"></div><div id="trendEmpty" class="placeholder" hidden></div>
-    </div>
     <div class="tblhead figs-head">
-      <h2>スペクトルの図</h2>
-      <button id="figAdd" type="button" class="primary">＋ 図を追加</button>
+      <h2>グラフ</h2>
+      <div class="layoutbar">
+        <span class="lb-label">表示</span>
+        <div class="seg" role="group" aria-label="表示するグラフ">
+          <button type="button" data-show="both">両方</button>
+          <button type="button" data-show="trend">面積の推移</button>
+          <button type="button" data-show="spectra">スペクトルの図</button>
+        </div>
+        <span class="lb-label">並べ方</span>
+        <div class="seg" role="group" aria-label="グラフの並べ方">
+          <button type="button" data-cols="1">縦に並べる</button>
+          <button type="button" data-cols="2">横に並べる</button>
+        </div>
+        <button id="figAdd" type="button" class="primary">＋ スペクトルの図を追加</button>
+      </div>
     </div>
-    <p class="hint">図はいくつでも作れます。図ごとに表示するデータを選び、軸・目盛り・凡例名を設定できます。各図の「画像を保存」で PNG・SVG・JPEG に書き出せます (背景は白、文字は黒)。</p>
-    <div id="figList" class="figlist"></div>
+    <p class="hint">スペクトルの図はいくつでも作れ、図ごとに表示するデータを選べます。どのグラフも軸・目盛り・凡例名を設定でき、「画像を保存」で PNG・SVG・JPEG に書き出せます (背景は白、文字は黒)。</p>
+    <div id="cmpGraphs" class="graphs">
+      <article class="figcard" data-fig="trend" id="trendCard">
+        <div class="fighead">
+          <label class="f figname">グラフの名前<input type="text" data-k="title" placeholder="面積の推移" autocomplete="off"></label>
+          <div class="btns"><span class="savebar" data-target="trend" data-base="面積の推移"></span></div>
+        </div>
+        <div class="trendpick">
+          <span class="tp-label">推移グラフに入れるピーク <span class="hint" id="trendPickHint"></span></span>
+          <div class="chips" id="trendChips"></div>
+        </div>
+        <div class="plotbox figure"><div id="trend" class="cplot"></div><div id="trendEmpty" class="placeholder" hidden></div></div>
+        <details class="ovset" id="trendSet"></details>
+      </article>
+      <div id="figList" class="figlist"></div>
+    </div>
   </section>
 
   <section id="viewEmpty" class="empty" hidden>
@@ -1393,6 +1423,7 @@ function trendSeries(groups, qty) {
   }).filter(s => s.pts.length);
 }
 function renderCompare(keepStatus = false) {
+  applyLayout();
   renderAxis();
   const { qty, specs, fitted, groups, refGroups } = compareModel(), showErr = $("showErr").checked;
   S.lastGroups = groups;
@@ -1455,7 +1486,6 @@ $("trendChips").addEventListener("change", e => {
   renderCompare();
 });
 function renderTrend(qty, fitted, groups) {
-  const { ax, layout } = plotBase();
   const series = S.axis ? trendSeries(groups, qty) : [];
   const anySel = [...S.sel].some(k => groups.some(g => groupKeys(g).includes(k)));
   let why = "";
@@ -1464,11 +1494,17 @@ function renderTrend(qty, fitted, groups) {
   else if (!fitted.some(sp => ptOf(sp))) why = "横軸を割り当てたファイルがまだフィットされていません。";
   else if (!anySel) why = "表のセルにチェックを入れると、そのピーク面積がここに点で表示されます。各ファイルで 1 本でも複数本でも選べます。列見出しの「全選択」で同じピークを全ファイル分まとめて選び、「線」で点を結べます。";
   else if (!series.length) why = qty === "ratio" ? "選んだ点のファイルに基準ピークがありません。基準ピークを指定するか、比較する量を「面積」にしてください。" : "表示できる点がありません。";
+  const f = S.trendFig, card = $("trendCard"), q = k => card.querySelector(`[data-k="${k}"]`), warns = [];
+  const defTitle = `${QTY_LABEL[qty]}の推移`;
+  renderTrendSettings(series);
+  card.querySelector(".savebar").dataset.base = f.title || defTitle;
+  q("title").placeholder = defTitle;
+  if (document.activeElement !== q("title")) q("title").value = f.title;
   $("trend").hidden = !!why; $("trendEmpty").hidden = !why; $("trendEmpty").textContent = why;
   if (why) { Plotly.purge("trend"); return; }
   const showErr = $("showErr").checked, tr = [];
   for (const s of series) {
-    const color = PALETTE[s.k % PALETTE.length], label = groupLabel(s.g);
+    const color = PALETTE[s.k % PALETTE.length], label = f.names[seriesKey(s.g)] || groupLabel(s.g);
     tr.push({ x: s.pts.map(o => o.x), y: s.pts.map(o => o.v), name: esc(label), legendgroup: `g${s.k}`, mode: "markers", type: "scatter",
       // "not detected" points (0) are drawn as open circles
       marker: { size: 9, color, symbol: s.pts.map(o => (o.zero ? "circle-open" : "circle")), line: { width: s.pts.map(o => (o.zero ? 2 : 1)), color: s.pts.map(o => (o.zero ? color : "#ffffff")) } },
@@ -1481,12 +1517,46 @@ function renderTrend(qty, fitted, groups) {
       tr.push({ x: ms.map(m => m.x), y: ms.map(m => m.y), legendgroup: `g${s.k}`, showlegend: false, mode: "lines", type: "scatter", line: { color, width: 1.6 }, hoverinfo: "skip" });
     }
   }
-  // keep every defined axis value in view, even when only some of them have points
-  const vs = S.axis.points.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo) * 0.06 || 1;
-  const xaxis = S.axis.kind === "num" ? { ...ax, title: { text: axisTitle() }, range: [lo - pad, hi + pad], tickvals: vs.length <= 12 ? vs : undefined }
-    : { ...ax, title: { text: axisTitle() }, type: "category", categoryorder: "array", categoryarray: S.axis.points.map(p => p.label), range: [-0.5, S.axis.points.length - 0.5] };
-  Plotly.react("trend", tr, { ...layout, margin: { l: 60, r: 12, t: 34, b: 44 }, legend: { font: { size: 11 } },
-    title: { text: `${QTY_LABEL[qty]}の推移`, font: { size: 13 }, x: 0.02 }, xaxis, yaxis: { ...ax, title: { text: QTY_LABEL[qty] } } }, PCFG);
+  // automatic ranges: x spans every defined axis value (even ones without points), y spans the points and their error bars
+  const num = S.axis.kind === "num";
+  if (f.xAuto && num) { const vs = S.axis.points.map(p => p.v), nx = niceAxis(Math.min(...vs), Math.max(...vs), 8, false); if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step }); }
+  let y0 = Infinity, y1 = -Infinity;
+  for (const s of series) for (const o of s.pts) { const e = showErr ? o.e || 0 : 0; y0 = Math.min(y0, o.v - e); y1 = Math.max(y1, o.v + e); }
+  if (f.yAuto) { const ny = niceAxis(y0, y1, 6, true); if (ny) Object.assign(f, { yMin: ny.min, yMax: ny.max, yStep: ny.step }); }
+  q("xTitle").placeholder = axisTitle(); q("yTitle").placeholder = QTY_LABEL[qty];
+  ["xAuto", "xMin", "xMax", "xStep"].forEach(k => { q(k).disabled = !num; });
+  card.querySelector(".xcat-note").hidden = num;
+  if (!card.contains(document.activeElement)) { // never overwrite a field being edited
+    FIG_NUM.forEach(k => { if (q(k)) q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
+    FIG_BOOL.forEach(k => { if (q(k)) q(k).checked = !!f[k]; });
+  }
+  const warn = m => warns.push(m), xt = f.xTitle || axisTitle(), yt = f.yTitle || QTY_LABEL[qty];
+  const xaxis = num ? ovAxis(xt, f.xMin, f.xMax, f.xStep, false, f.grid, warn)
+    : { ...ovAxis(xt, NaN, NaN, NaN, false, f.grid, warn), type: "category", categoryorder: "array", categoryarray: S.axis.points.map(p => p.label), range: [-0.5, S.axis.points.length - 0.5], autorange: false };
+  const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, warn);
+  // a little room beyond the automatic range so points on its ends are not cut in half
+  if (f.xAuto && num && xaxis.range) { const pad = (f.xMax - f.xMin) * 0.04; xaxis.range = [f.xMin - pad, f.xMax + pad]; }
+  if (f.yAuto && yaxis.range) { const pad = (f.yMax - f.yMin) * 0.04; yaxis.range = [f.yMin - pad, f.yMax + pad]; }
+  const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
+  const { layout } = plotBase();
+  Plotly.react("trend", tr, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, color: "#000000" },
+    margin: { l: 66, r: 16, t: 34, b: 50 }, title: { text: esc(f.title || defTitle), font: { size: 13, color: "#18222b" }, x: 0.02 },
+    showlegend: f.legend, legend: { font: { size: 11, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" }, xaxis, yaxis }, PCFG);
+}
+// the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
+const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
+  xAuto: true, yAuto: true, grid: true, legend: true, names: {}, open: false });
+S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
+const seriesKey = g => g.name || sig(g.mean, 4); // legend names follow the peak, by its name or rounded centre
+function renderTrendSettings(series) {
+  const f = S.trendFig, box = $("trendSet");
+  const rows = series.map(s => [seriesKey(s.g), groupLabel(s.g), PALETTE[s.k % PALETTE.length]]);
+  const key = rows.map(r => r[0]).join("|");
+  if (box.dataset.sig === key && box.innerHTML) return; // rebuilt only when the plotted peaks change
+  box.dataset.sig = key; box.open = !!f.open;
+  box.innerHTML = settingsHTML(f, rows.map(([k, label, color]) => `<label><span class="sw2" style="background:${color}"></span>
+      <input type="text" data-name="${esc(k)}" value="${esc(f.names[k] || "")}" placeholder="${esc(label)}" aria-label="${esc(label)} の凡例名" autocomplete="off">
+      <small>${esc(label)}</small></label>`).join("") || '<span class="hint">グラフに入れたピークがありません。</span>', true);
 }
 const ovDefaultName = sp => sp.name + (ptOf(sp) ? ` (${ptText(sp)})` : "");
 // "nice" axis numbers: a step of 1, 2, 2.5 or 5 × 10ⁿ giving about `target` ticks, and a range snapped outward to that step
@@ -1530,10 +1600,33 @@ const figSpecs = (f, all) => (f.samples === null ? all : all.filter(sp => f.samp
 const figTitle = (f, i) => f.title || `図 ${i + 1}`;
 const colorOfSpec = (sp, all) => PALETTE[Math.max(0, all.indexOf(sp)) % PALETTE.length]; // a file keeps its colour in every figure
 const saveBarHTML = (target, base) => `<span class="savebar" data-target="${target}" data-base="${esc(base)}"></span>`;
-function figCardHTML(f, i, all) {
-  const shown = figSpecs(f, all), num = k => (Number.isFinite(f[k]) ? f[k] : "");
+// the "axes, ticks and legend" panel shared by spectrum figures and the trend graph (isTrend: no offset option, a note for label axes)
+function settingsHTML(f, namesHTML, isTrend) {
+  const num = k => (Number.isFinite(f[k]) ? f[k] : "");
   const box = (k, label) => `<label class="c"><input type="checkbox" data-k="${k}" ${f[k] ? "checked" : ""}>${label}</label>`;
   const field = (k, label) => `<label class="f">${label}<input type="number" step="any" data-k="${k}" value="${num(k)}"></label>`;
+  return `<summary>軸・目盛り・凡例の設定</summary>
+      <div class="ov-grid">
+        <fieldset><legend>軸の名前</legend>
+          <label class="f">横軸名<input type="text" data-k="xTitle" value="${esc(f.xTitle)}" autocomplete="off"></label>
+          <label class="f">縦軸名<input type="text" data-k="yTitle" value="${esc(f.yTitle)}" autocomplete="off"></label></fieldset>
+        <fieldset><legend>横軸の範囲と目盛り</legend>${box("xAuto", "自動 (データから決める)")}
+          <div class="row3">${field("xMin", "最小")}${field("xMax", "最大")}${field("xStep", "目盛り間隔")}</div>
+          ${isTrend ? '<p class="hint xcat-note" hidden>横軸がラベルのときは、範囲と目盛りは指定できません。</p>' : ""}</fieldset>
+        <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
+          <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div></fieldset>
+        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}${isTrend ? "" : box("offset", "縦にずらして重ねる")}</fieldset>
+      </div>
+      <fieldset><legend>凡例名</legend><div class="ov-names">${namesHTML}</div></fieldset>
+      <p class="status figmsg" role="status"></p>
+      <div class="btns"><button type="button" data-figact="reset">${isTrend ? "このグラフ" : "この図"}の設定を初期値に戻す</button></div>
+      <p class="hint">「自動」のあいだは、データの範囲からきりのよい最小・最大・目盛り間隔 (1, 2, 2.5, 5 × 10ⁿ) を決めて入力欄に表示します。数値を書き換えるとその軸は手動になります。軸名と凡例名は空欄なら自動です。</p>`;
+}
+function figCardHTML(f, i, all) {
+  const shown = figSpecs(f, all);
+  const names = shown.map(sp => `<label><span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>
+        <input type="text" data-name="${sp.id}" value="${esc(f.names[sp.id] || "")}" placeholder="${esc(ovDefaultName(sp))}" aria-label="${esc(sp.name)} の凡例名" autocomplete="off">
+        <small>${esc(sp.name)}</small></label>`).join("") || '<span class="hint">表示するデータがありません。</span>';
   return `<article class="figcard" data-fig="${f.id}">
     <div class="fighead">
       <label class="f figname">図の名前<input type="text" data-k="title" value="${esc(f.title)}" placeholder="図 ${i + 1}" autocomplete="off"></label>
@@ -1553,25 +1646,7 @@ function figCardHTML(f, i, all) {
         <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}</label>`).join("")}</div>
     </fieldset>
     <div class="plotbox figure"><div class="cplot" id="fig-${f.id}"></div><div class="placeholder figempty" hidden>表示するデータを選んでください。</div></div>
-    <details class="ovset" ${f.open ? "open" : ""}>
-      <summary>軸・目盛り・凡例の設定</summary>
-      <div class="ov-grid">
-        <fieldset><legend>軸の名前</legend>
-          <label class="f">横軸名<input type="text" data-k="xTitle" value="${esc(f.xTitle)}" autocomplete="off"></label>
-          <label class="f">縦軸名<input type="text" data-k="yTitle" value="${esc(f.yTitle)}" autocomplete="off"></label></fieldset>
-        <fieldset><legend>横軸の範囲と目盛り</legend>${box("xAuto", "自動 (データから決める)")}
-          <div class="row3">${field("xMin", "最小")}${field("xMax", "最大")}${field("xStep", "目盛り間隔")}</div></fieldset>
-        <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
-          <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div></fieldset>
-        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}${box("offset", "縦にずらして重ねる")}</fieldset>
-      </div>
-      <fieldset><legend>凡例名</legend><div class="ov-names">${shown.map(sp => `<label><span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>
-        <input type="text" data-name="${sp.id}" value="${esc(f.names[sp.id] || "")}" placeholder="${esc(ovDefaultName(sp))}" aria-label="${esc(sp.name)} の凡例名" autocomplete="off">
-        <small>${esc(sp.name)}</small></label>`).join("") || '<span class="hint">表示するデータがありません。</span>'}</div></fieldset>
-      <p class="status figmsg" role="status"></p>
-      <div class="btns"><button type="button" data-figact="reset">この図の設定を初期値に戻す</button></div>
-      <p class="hint">「自動」のあいだは、データの範囲からきりのよい最小・最大・目盛り間隔 (1, 2, 2.5, 5 × 10ⁿ) を決めて入力欄に表示します。数値を書き換えるとその軸は手動になります。軸名と凡例名は空欄なら自動です。</p>
-    </details>
+    <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false)}</details>
   </article>`;
 }
 function renderFigures(all) {
@@ -1633,15 +1708,17 @@ function renderFigure(f, i, all) {
     showlegend: f.legend && specs.length <= 20, legend: { font: { size: 11, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" },
     xaxis, yaxis }, PCFG);
 }
-const figOf = el => S.figs.find(f => f.id === +el.closest("[data-fig]")?.dataset.fig);
+// "trend" is the area-trend graph; numbers are spectrum figures. Both live in #cmpGraphs and share these handlers.
+const figOf = el => { const id = el.closest("[data-fig]")?.dataset.fig; return id === "trend" ? S.trendFig : S.figs.find(f => f.id === +id); };
+const redrawFig = f => (f === S.trendFig ? renderCompare() : renderFigures(sortedSpecs()));
 $("figAdd").addEventListener("click", () => {
   S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true });
   renderFigures(sortedSpecs());
   $("figList").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
-$("figList").addEventListener("change", e => {
+$("cmpGraphs").addEventListener("change", e => {
   const t = e.target, f = figOf(t), all = sortedSpecs();
-  if (!f) return;
+  if (!f || t.closest("#trendChips")) return; // the peak chips have their own handler
   if (t.hasAttribute("data-allsamples")) f.samples = t.checked ? null : all.map(sp => sp.id);
   else if (t.dataset.sample) {
     const id = +t.dataset.sample, cur = new Set(f.samples ?? all.map(sp => sp.id));
@@ -1655,18 +1732,45 @@ $("figList").addEventListener("change", e => {
     else if (FIG_NUM.includes(k)) { f[k] = parseFloat(t.value); f[k.startsWith("x") ? "xAuto" : "yAuto"] = false; }
     else { f[k] = t.value.trim(); if (k === "mode") f.yAuto = true; } // a new scale needs a fresh automatic y range
   } else return;
-  renderFigures(all);
+  redrawFig(f);
 });
-$("figList").addEventListener("toggle", e => { const f = e.target.matches?.("details") && figOf(e.target); if (f) f.open = e.target.open; }, true);
-$("figList").addEventListener("click", e => {
+$("cmpGraphs").addEventListener("toggle", e => { const f = e.target.matches?.("details") && figOf(e.target); if (f) f.open = e.target.open; }, true);
+$("cmpGraphs").addEventListener("click", e => {
   const b = e.target.closest("[data-figact]"), f = b && figOf(b);
   if (!f) return;
-  const act = b.dataset.figact, i = S.figs.indexOf(f);
+  const act = b.dataset.figact;
+  if (f === S.trendFig) {
+    if (act === "reset") { S.trendFig = { ...trendDefaults(), title: f.title, open: true }; $("trendSet").dataset.sig = ""; renderCompare(); }
+    return;
+  }
+  const i = S.figs.indexOf(f);
   if (act === "dup") S.figs.splice(i + 1, 0, { ...structuredClone(f), id: S.nextFigId++, title: `${figTitle(f, i)} のコピー` });
   if (act === "del" && S.figs.length > 1) S.figs.splice(i, 1);
   if (act === "reset") Object.assign(f, { ...figDefaults(), title: f.title, samples: f.samples, open: true });
   $("figList").dataset.sig = ""; // settings changed wholesale: rebuild the cards
   renderFigures(sortedSpecs());
+});
+
+// which graphs are shown, and whether they sit side by side or stacked
+function applyLayout() {
+  const L = S.cmpLayout;
+  document.querySelectorAll(".layoutbar [data-show]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.show === L.show)));
+  document.querySelectorAll(".layoutbar [data-cols]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.cols === L.cols)));
+  $("trendCard").hidden = L.show === "spectra";
+  $("figList").hidden = L.show === "trend";
+  $("figAdd").hidden = L.show === "trend";
+  const g = $("cmpGraphs"), before = g.className;
+  g.classList.toggle("cols-2", L.cols === 2);
+  if (g.className !== before || g.dataset.show !== L.show) { // the plots changed size: let them fill their new boxes
+    g.dataset.show = L.show;
+    requestAnimationFrame(() => document.querySelectorAll("#cmpGraphs .cplot").forEach(d => { if (d.data && !d.closest("[hidden]")) try { Plotly.Plots.resize(d); } catch {} }));
+  }
+}
+document.querySelector(".layoutbar").addEventListener("click", e => {
+  const b = e.target.closest("button[data-show], button[data-cols]");
+  if (!b) return;
+  if (b.dataset.show) S.cmpLayout.show = b.dataset.show; else S.cmpLayout.cols = +b.dataset.cols;
+  renderCompare();
 });
 
 /* ---------- saving any graph as an image ---------- */
@@ -1863,7 +1967,7 @@ function loadFiles(files, { sample = false } = {}) {
   if (fresh) {
     const k = added[0].kind, x = added[0].x;
     $("ctol").value = k === "xrd" ? 0.1 : k === "ir" ? 5 : +((x[x.length - 1] - x[0]) * 0.005).toPrecision(2);
-    $("gtol").value = k === "xrd" ? 0.2 : k === "ir" ? 8 : +((x[x.length - 1] - x[0]) * 0.008).toPrecision(2);
+    $("gtol").value = 0.5; // half the wider FWHM is also allowed, so this mainly covers narrow peaks
     $("bRefTol").value = k === "xrd" ? 0.3 : k === "ir" ? 10 : +((x[x.length - 1] - x[0]) * 0.01).toPrecision(2);
   }
   added.forEach(detectSpec);
@@ -2129,7 +2233,7 @@ async function copyRich() {
 const PROJ_APP = "peak-integrator", PROJ_V = 1;
 function snapshotProject() {
   return { app: PROJ_APP, v: PROJ_V, savedAt: new Date().toISOString(),
-    view: S.view, activeId: S.activeId, axis: S.axis, sel: [...S.sel], lineKeys: [...S.lineKeys], figs: S.figs,
+    view: S.view, activeId: S.activeId, axis: S.axis, sel: [...S.sel], lineKeys: [...S.lineKeys], figs: S.figs, trendFig: S.trendFig, layout: S.cmpLayout,
     ui: { gtol: $("gtol").value, ctol: $("ctol").value, bRefTol: $("bRefTol").value, qty: $("qty").value, showErr: $("showErr").checked },
     specs: S.specs.map(sp => ({ id: sp.id, name: sp.name, kind: sp.kind, meta: sp.meta, colNames: sp.colNames,
       cols: sp.cols.map(c => Array.from(c, v => (Number.isFinite(v) ? v : null))), ycol: sp.ycol, pt: sp.pt, st: sp.st,
@@ -2168,7 +2272,14 @@ async function restoreProject(P, say, { refit = true } = {}) {
   $("figList").dataset.sig = "";
   const ui = P.ui || {};
   ["gtol", "ctol", "bRefTol"].forEach(id => { if (ui[id] != null) $(id).value = ui[id]; });
+  if (["0.15", "0.2", "8"].includes(String(ui.gtol))) $("gtol").value = 0.5; // earlier default tolerances become the current default
   if (ui.qty) $("qty").value = ui.qty;
+  const tf = P.trendFig || {};
+  S.trendFig = { ...trendDefaults(), ...tf, names: tf.names || {} };
+  FIG_NUM.forEach(k => { S.trendFig[k] = numOr(tf[k]); });
+  ["xAuto", "yAuto", "grid", "legend"].forEach(k => { S.trendFig[k] = tf[k] !== false; });
+  $("trendSet").dataset.sig = "";
+  S.cmpLayout = { show: ["both", "trend", "spectra"].includes(P.layout?.show) ? P.layout.show : "both", cols: P.layout?.cols === 2 ? 2 : 1 };
   $("showErr").checked = ui.showErr !== false;
   S.activeId = S.specs.some(s => s.id === P.activeId) ? P.activeId : S.specs[0]?.id ?? null;
   S.view = P.view === "cmp" ? "cmp" : "spec";

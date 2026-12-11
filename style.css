@@ -78,7 +78,18 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .savebar { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .savebar select { width: auto; padding: 4px 6px; font-size: 12px; }
 .savebar button { padding: 5px 10px; font-size: 12px; }
-.figs-head { margin-top: 8px; }
+.figs-head { margin-top: 8px; align-items: center; }
+.layoutbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.lb-label { font-size: 12px; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: 6px 12px; background: var(--panel); color: var(--ink); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.graphs { display: grid; gap: 18px; min-width: 0; }
+.graphs.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.graphs.cols-2 > #figList { display: contents; } /* figure cards flow into the same two-column grid as the trend graph */
+@media (max-width: 1000px) { .graphs.cols-2 { grid-template-columns: minmax(0, 1fr); } }
+.graphs.cols-2 .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .figlist { display: grid; gap: 18px; }
 .figcard { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; min-width: 0; }
 .fighead { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; justify-content: space-between; }
