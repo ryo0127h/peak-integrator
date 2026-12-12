@@ -909,22 +909,22 @@ function renderTrend(qty, fitted, groups) {
     FIG_NUM.forEach(k => { if (q(k)) q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
     FIG_BOOL.forEach(k => { if (q(k)) q(k).checked = !!f[k]; });
   }
-  const warn = m => warns.push(m), xt = f.xTitle || axisTitle(), yt = f.yTitle || QTY_LABEL[qty];
-  const xaxis = num ? ovAxis(xt, f.xMin, f.xMax, f.xStep, false, f.grid, warn)
-    : { ...ovAxis(xt, NaN, NaN, NaN, false, f.grid, warn), type: "category", categoryorder: "array", categoryarray: S.axis.points.map(p => p.label), range: [-0.5, S.axis.points.length - 0.5], autorange: false };
-  const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, warn);
+  const warn = m => warns.push(m), xt = f.xTitle || axisTitle(), yt = f.yTitle || QTY_LABEL[qty], T = figText(f);
+  const xaxis = num ? ovAxis(xt, f.xMin, f.xMax, f.xStep, false, f.grid, warn, T)
+    : { ...ovAxis(xt, NaN, NaN, NaN, false, f.grid, warn, T), type: "category", categoryorder: "array", categoryarray: S.axis.points.map(p => p.label), range: [-0.5, S.axis.points.length - 0.5], autorange: false };
+  const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, warn, T);
   // a little room beyond the automatic range so points on its ends are not cut in half
   if (f.xAuto && num && xaxis.range) { const pad = (f.xMax - f.xMin) * 0.04; xaxis.range = [f.xMin - pad, f.xMax + pad]; }
   if (f.yAuto && yaxis.range) { const pad = (f.yMax - f.yMin) * 0.04; yaxis.range = [f.yMin - pad, f.yMax + pad]; }
   const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
   const { layout } = plotBase();
-  Plotly.react("trend", tr, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, color: "#000000" },
-    margin: { l: 66, r: 16, t: 34, b: 50 }, title: { text: esc(f.title || defTitle), font: { size: 13, color: "#18222b" }, x: 0.02 },
-    showlegend: f.legend, legend: { font: { size: 11, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" }, xaxis, yaxis }, PCFG);
+  Plotly.react("trend", tr, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
+    margin: T.margin, title: { text: esc(f.title || defTitle), font: { size: T.title, color: "#18222b" }, x: 0.02 },
+    showlegend: f.legend, legend: { font: { size: T.tick, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" }, xaxis, yaxis }, PCFG);
 }
 // the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, names: {}, open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, names: {}, open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 const seriesKey = g => g.name || sig(g.mean, 4); // legend names follow the peak, by its name or rounded centre
 function renderTrendSettings(series) {
@@ -953,9 +953,9 @@ function niceAxis(min, max, target, fromZero) {
   return { min: tidy(Math.floor(min / step + 1e-9) * step), max: tidy(Math.ceil(max / step - 1e-9) * step), step };
 }
 // one axis of a spectrum figure: black box frame, optional fixed range, ticks every `step`, grey gridlines on the major ticks
-function ovAxis(title, min, max, step, reversed, grid, warn) {
-  const a = { title: { text: esc(title), font: { size: 13, color: "#000000" } }, showline: true, linecolor: "#000000", linewidth: 1, mirror: true,
-    ticks: "outside", ticklen: 5, tickcolor: "#000000", tickfont: { family: "IBM Plex Mono, monospace", size: 11, color: "#000000" },
+function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({})) {
+  const a = { title: { text: esc(title), font: { size: T.title, color: "#000000" } }, showline: true, linecolor: "#000000", linewidth: 1, mirror: true,
+    ticks: "outside", ticklen: 5, tickcolor: "#000000", tickfont: { family: "IBM Plex Mono, monospace", size: T.tick, color: "#000000" },
     showgrid: grid, gridcolor: "#d6dde2", gridwidth: 1, zeroline: false };
   const hasRange = Number.isFinite(min) && Number.isFinite(max) && min !== max;
   if (hasRange) { const lo = Math.min(min, max), hi = Math.max(min, max); a.range = reversed ? [hi, lo] : [lo, hi]; a.autorange = false; }
@@ -972,8 +972,16 @@ function ovAxis(title, min, max, step, reversed, grid, warn) {
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, names: {}, open: false });
-const FIG_NUM = ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], FIG_BOOL = ["xAuto", "yAuto", "grid", "legend", "offset"];
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, fontSize: 12, expW: NaN, expH: NaN, names: {}, open: false });
+const FIG_NUM = ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], FIG_BOOL = ["xAuto", "yAuto", "grid", "legend", "offset", "showRef"];
+// text size (px, on screen and in saved images) and the size of a saved image (px; empty = as on screen)
+const FIG_SIZE = ["fontSize", "expW", "expH"];
+const fontOf = f => (Number.isFinite(f.fontSize) && f.fontSize >= 6 && f.fontSize <= 48 ? f.fontSize : 12);
+// title, ticks/legend and margins follow the base text size
+function figText(f) {
+  const fs = fontOf(f), k = fs / 12;
+  return { fs, tick: Math.max(6, fs - 1), title: fs + 1, margin: { l: Math.round(66 * k), r: 16, t: Math.round(34 * k), b: Math.round(50 * k) } };
+}
 S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true }); // start with one figure showing every file
 const figSpecs = (f, all) => (f.samples === null ? all : all.filter(sp => f.samples.includes(sp.id)));
 const figTitle = (f, i) => f.title || `図 ${i + 1}`;
@@ -994,7 +1002,12 @@ function settingsHTML(f, namesHTML, isTrend) {
           ${isTrend ? '<p class="hint xcat-note" hidden>横軸がラベルのときは、範囲と目盛りは指定できません。</p>' : ""}</fieldset>
         <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
           <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div></fieldset>
-        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}${isTrend ? "" : box("offset", "縦にずらして重ねる")}</fieldset>
+        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}${isTrend ? "" : box("offset", "縦にずらして重ねる") + box("showRef", "基準ピーク (Si など) の位置を表示")}</fieldset>
+        <fieldset><legend>文字と保存サイズ</legend>
+          <label class="f">文字の大きさ (px)<input type="number" min="6" max="48" step="1" data-k="fontSize" value="${fontOf(f)}"></label>
+          <div class="row3"><label class="f">保存時の幅 (px)<input type="number" min="100" max="6000" step="10" data-k="expW" value="${num("expW")}" placeholder="画面と同じ"></label>
+            <label class="f">保存時の高さ (px)<input type="number" min="100" max="6000" step="10" data-k="expH" value="${num("expH")}" placeholder="画面と同じ"></label></div>
+          <p class="hint">文字の大きさは画面と保存画像の両方に効きます。保存時の幅・高さを空欄にすると画面の大きさで保存します。解像度 (2×, 4×) はこの大きさに掛かります。</p></fieldset>
       </div>
       <fieldset><legend>凡例名</legend><div class="ov-names">${namesHTML}</div></fieldset>
       <p class="status figmsg" role="status"></p>
@@ -1068,6 +1081,9 @@ function renderFigure(f, i, all) {
     if (x.length) { x0 = Math.min(x0, x[0]); x1 = Math.max(x1, x[x.length - 1]); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys)); }
     return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
   });
+  const refs = f.showRef ? refMarks(series, traces, all) : [];
+  const pad = 0.04 * ((y1 - y0) || 1);
+  if (refs.length) y1 = Math.max(y1, ...refs.map(r => r.y + pad * 1.5));
   // automatic axes take nice numbers from the data and show them in the form
   const nx = f.xAuto && niceAxis(x0, x1, 8, false), ny = f.yAuto && niceAxis(y0, y1, 6, true);
   if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step });
@@ -1077,15 +1093,45 @@ function renderFigure(f, i, all) {
     FIG_NUM.forEach(k => { q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
     FIG_BOOL.forEach(k => { q(k).checked = !!f[k]; });
   }
-  const xt = f.xTitle || xlabelOf(kind0), yt = f.yTitle || (step ? `${yBase} (offset)` : yBase);
-  const xaxis = ovAxis(xt, f.xMin, f.xMax, f.xStep, !!specs[0].st.revx, f.grid, m => warns.push(m));
-  const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m));
+  const xt = f.xTitle || xlabelOf(kind0), yt = f.yTitle || (step ? `${yBase} (offset)` : yBase), T = figText(f);
+  const xaxis = ovAxis(xt, f.xMin, f.xMax, f.xStep, !!specs[0].st.revx, f.grid, m => warns.push(m), T);
+  const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m), T);
+  if (f.showRef && !refs.length) warns.push("基準ピークが設定されたファイルが無いため、基準ピークの位置は表示していません。");
   const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
+  // reference peak: a dotted line with its name, and a ▼ above the peak in each file
+  const shapes = [], annotations = [];
+  if (refs.length) {
+    const cs = refs.map(r => r.c), span = Math.abs(x1 - x0) || 1;
+    const lines = Math.max(...cs) - Math.min(...cs) < 0.02 * span ? [{ c: cs.reduce((a, b) => a + b, 0) / cs.length, color: REF_COLOR }] : refs.map(r => ({ c: r.c, color: r.color }));
+    for (const l of lines) shapes.push({ type: "line", xref: "x", yref: "paper", x0: l.c, x1: l.c, y0: 0, y1: 1, layer: "below", line: { color: l.color, width: 1, dash: "dot" } });
+    const names = [...new Set(refs.map(r => r.name))];
+    annotations.push({ x: lines[0].c, xref: "x", y: 1, yref: "paper", yanchor: "top", xanchor: "left", xshift: 3, showarrow: false, text: esc(names.join(" / ")),
+      font: { size: T.tick, color: REF_COLOR }, bgcolor: "rgba(255,255,255,0.85)", borderpad: 2 });
+    traces.push({ x: refs.map(r => r.c), y: refs.map(r => r.y + pad), mode: "markers", type: "scatter", showlegend: false, name: "基準ピーク",
+      marker: { symbol: "triangle-down", size: Math.round(T.fs * 0.75), color: refs.map(r => r.color), line: { width: 0 } },
+      customdata: refs.map(r => [r.file, r.name]), hovertemplate: `%{customdata[0]}<br>基準 %{customdata[1]}: %{x:.4g}<extra></extra>` });
+  }
   const { layout } = plotBase();
-  Plotly.react(plotDiv, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, color: "#000000" },
-    margin: { l: 66, r: 16, t: 34, b: 50 }, title: { text: esc(figTitle(f, i)), font: { size: 13, color: "#18222b" }, x: 0.02 },
-    showlegend: f.legend && specs.length <= 20, legend: { font: { size: 11, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" },
-    xaxis, yaxis }, PCFG);
+  Plotly.react(plotDiv, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
+    margin: T.margin, title: { text: esc(figTitle(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
+    showlegend: f.legend && specs.length <= 20, legend: { font: { size: T.tick, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" },
+    shapes, annotations, xaxis, yaxis }, PCFG);
+}
+const REF_COLOR = "#0f6b74";
+// where each drawn file's reference peak sits on its (offset / normalized) curve
+function refMarks(series, traces, all) {
+  const G = S.gref, out = [];
+  series.forEach(({ sp, x }, k) => {
+    if (sp.refId == null || !x.length) return;
+    const pk = sp.fit?.peaks.find(p => p.id === sp.refId) || sp.peaks.find(p => p.id === sp.refId);
+    if (!pk || !Number.isFinite(pk.c)) return;
+    const lo = Math.min(x[0], x[x.length - 1]), hi = Math.max(x[0], x[x.length - 1]);
+    if (pk.c < lo || pk.c > hi) return;
+    let j = 0, best = Infinity;
+    for (let i = 0; i < x.length; i++) { const d = Math.abs(x[i] - pk.c); if (d < best) { best = d; j = i; } }
+    out.push({ c: pk.c, y: traces[k].y[j], name: (G.on && G.name) || peakName(sp, sp.refId) || "基準", color: colorOfSpec(sp, all), file: esc(sp.name) });
+  });
+  return out;
 }
 // "trend" is the area-trend graph; numbers are spectrum figures. Both live in #cmpGraphs and share these handlers.
 const figOf = el => { const id = el.closest("[data-fig]")?.dataset.fig; return id === "trend" ? S.trendFig : S.figs.find(f => f.id === +id); };
@@ -1108,7 +1154,11 @@ $("cmpGraphs").addEventListener("change", e => {
   } else if (t.dataset.k) {
     const k = t.dataset.k;
     if (FIG_BOOL.includes(k)) { f[k] = t.checked; t.blur(); }
-    else if (FIG_NUM.includes(k)) { f[k] = parseFloat(t.value); f[k.startsWith("x") ? "xAuto" : "yAuto"] = false; }
+    else if (FIG_SIZE.includes(k)) {
+      const v = parseFloat(t.value);
+      f[k] = k === "fontSize" ? (v >= 6 && v <= 48 ? v : 12) : v >= 100 && v <= 6000 ? v : NaN;
+      t.value = Number.isFinite(f[k]) ? f[k] : "";
+    } else if (FIG_NUM.includes(k)) { f[k] = parseFloat(t.value); f[k.startsWith("x") ? "xAuto" : "yAuto"] = false; }
     else { f[k] = t.value.trim(); if (k === "mode") f.yAuto = true; } // a new scale needs a fresh automatic y range
   } else return;
   redrawFig(f);
@@ -1172,7 +1222,9 @@ const toastSay = msg => { $("undoBtn").hidden = true; showToast(msg); };
 async function exportPlot(target, base, fmt, scale) {
   const gd = $(target);
   if (!gd || gd.hidden || !gd.data?.length || !gd._fullLayout) { toastSay("保存できるグラフがありません。先にグラフを表示してください。"); return; }
-  const w = gd._fullLayout.width, h = gd._fullLayout.height;
+  // a figure's own "saved size" wins over its size on screen; the text keeps its px size, so a bigger image reads smaller text
+  const f = gd.closest("[data-fig]") ? figOf(gd) : null;
+  const w = Math.round(f && Number.isFinite(f.expW) ? f.expW : gd._fullLayout.width), h = Math.round(f && Number.isFinite(f.expH) ? f.expH : gd._fullLayout.height);
   const lay = JSON.parse(JSON.stringify(gd.layout));
   Object.assign(lay, { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", width: w, height: h, font: { ...(lay.font || {}), color: "#000000" } });
   for (const k of Object.keys(lay)) if (/^[xy]axis\d*$/.test(k)) {
@@ -1651,6 +1703,8 @@ async function restoreProject(P, say, { refit = true } = {}) {
     const f = { ...figDefaults(), ...o, id: o.id ?? i + 1, names: o.names || {}, samples: Array.isArray(o.samples) ? o.samples : null };
     FIG_NUM.forEach(k => { f[k] = numOr(o[k]); });
     FIG_BOOL.forEach(k => { f[k] = o[k] !== false; });
+    FIG_SIZE.forEach(k => { f[k] = numOr(o[k]); });
+    f.fontSize = fontOf(f);
     return f;
   });
   S.nextFigId = maxOf(S.figs, f => f.id) + 1;
@@ -1663,6 +1717,8 @@ async function restoreProject(P, say, { refit = true } = {}) {
   S.trendFig = { ...trendDefaults(), ...tf, names: tf.names || {} };
   FIG_NUM.forEach(k => { S.trendFig[k] = numOr(tf[k]); });
   ["xAuto", "yAuto", "grid", "legend"].forEach(k => { S.trendFig[k] = tf[k] !== false; });
+  FIG_SIZE.forEach(k => { S.trendFig[k] = numOr(tf[k]); });
+  S.trendFig.fontSize = fontOf(S.trendFig);
   $("trendSet").dataset.sig = "";
   const g = P.gref || {};
   S.gref = { on: !!g.on, pos: numOr(g.pos), tol: Number.isFinite(+g.tol) && +g.tol > 0 ? +g.tol : 0.3, name: g.name || "", add: g.add !== false };
