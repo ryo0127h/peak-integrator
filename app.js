@@ -9,7 +9,7 @@ const PALETTE = ["#3b82c4", "#e08a2e", "#4f9d5d", "#c4504f", "#8a6cc4", "#8c6d4f
 const S = { specs: [], activeId: null, view: "spec", nextSpecId: 1, nextPeakId: 1, nextPtId: 1, fitting: false, axis: null,
   sel: new Set(), lineKeys: new Set(), lastGroups: [],
   figs: [], nextFigId: 1,
-  gref: { on: false, pos: NaN, tol: 0.3, name: "", add: true } }; // the reference peak common to every file
+  gref: { on: false, mode: "pos", pos: NaN, tol: 0.3, name: "", add: true } }; // the reference peak common to every file
 
 /* ---------- parsing ---------- */
 function decode(buf) {
@@ -443,15 +443,38 @@ function detectSpec(sp) {
 }
 // the common reference peak (S.gref): once set, every file uses the peak nearest that position (within ±tol) as its
 // reference, named alike; a file without such a peak gets one added there (when allowed). 0 = no reference, 1 = found, 2 = added
+// mode "maxArea" / "maxHeight": the largest peak of each file instead (re-chosen after every fit)
 function applyGlobalRef(sp) {
   const G = S.gref;
-  if (!G?.on || !Number.isFinite(G.pos)) return 0;
-  let near = sp.peaks.reduce((b, q) => (!b || Math.abs(q.c - G.pos) < Math.abs(b.c - G.pos) ? q : b), null), added = false;
-  if (!near || Math.abs(near.c - G.pos) > G.tol) { near = G.add ? insertPeak(sp, G.pos) : null; added = !!near; }
+  if (!G?.on) return 0;
+  let near = null, added = false;
+  if (G.mode === "maxArea" || G.mode === "maxHeight") near = largestPeak(sp, G.mode === "maxArea" ? "area" : "height");
+  else {
+    if (!Number.isFinite(G.pos)) return 0;
+    near = sp.peaks.reduce((b, q) => (!b || Math.abs(q.c - G.pos) < Math.abs(b.c - G.pos) ? q : b), null);
+    if (!near || Math.abs(near.c - G.pos) > G.tol) { near = G.add ? insertPeak(sp, G.pos) : null; added = !!near; }
+  }
   if (!near) return 0;
+  // the common name moves with the reference: a peak that stops being the reference gives it back
+  const prev = sp.peaks.find(p => p.id === sp.refId);
+  if (prev && prev !== near && G.name && prev.name === G.name) prev.name = "";
   sp.refId = near.id;
   if (G.name) near.name = G.name;
   return added ? 2 : 1;
+}
+// the largest peak inside the fitted range: by the fitted area / height when the file is fitted, otherwise by the
+// detection estimate (pseudo-Voigt area from height and FWHM)
+function largestPeak(sp, by) {
+  const { x } = working(sp.st, sp);
+  const lo = x.length ? Math.min(x[0], x[x.length - 1]) : -Infinity, hi = x.length ? Math.max(x[0], x[x.length - 1]) : Infinity;
+  const val = p => {
+    const f = sp.fit?.peaks.find(q => q.id === p.id);
+    if (by === "height") return f ? f.h : p.h;
+    if (f && Number.isFinite(f.area)) return f.area;
+    const eta = Number.isFinite(p.eta) ? p.eta : 0.5;
+    return p.h * p.w * (eta * Math.PI / 2 + (1 - eta) * Math.sqrt(Math.PI / (4 * Math.LN2)));
+  };
+  return sp.peaks.filter(p => p.c >= lo && p.c <= hi).reduce((b, p) => (!b || val(p) > val(b) ? p : b), null);
 }
 // tol > 0: peak set copied from another file → re-estimate heights from this file and keep centers within ±tol
 async function fitSpec(sp, { tol = 0, onProgress } = {}) {
@@ -471,6 +494,7 @@ async function fitSpec(sp, { tol = 0, onProgress } = {}) {
   }
   F.file = sp.name;
   sp.fit = F;
+  if (S.gref.on && S.gref.mode !== "pos") applyGlobalRef(sp); // "largest peak" is decided on the fitted values
   return F;
 }
 
@@ -1823,16 +1847,33 @@ function alignNamesRef() {
 // set (or clear) the reference in every file: the peak nearest to the given position within ±tol, optionally renamed
 function bulkRef(clear) {
   if (clear) {
+    const gName = S.gref.on ? S.gref.name : "";
     S.gref = { ...S.gref, on: false };
-    S.specs.forEach(sp => { sp.refId = null; });
+    S.specs.forEach(sp => { // the common name given by the reference goes with it
+      const r = sp.peaks.find(p => p.id === sp.refId);
+      if (r && gName && r.name === gName) r.name = "";
+      sp.refId = null;
+    });
     setBulk(`共通の基準をやめ、${S.specs.length} ファイルの基準ピークを解除しました。`);
     render(); return;
   }
-  const pos = parseFloat($("bRefPos").value), tol = parseFloat($("bRefTol").value), name = $("bRefName").value.trim();
+  const pos = parseFloat($("bRefPos").value), tol = parseFloat($("bRefTol").value), name = $("bRefName").value.trim(), mode = $("bRefMode").value;
+  const oldName = S.gref.on ? S.gref.name : "";
+  if (oldName && oldName !== name) S.specs.forEach(sp => { // the previous common name leaves the previous references
+    const r = sp.peaks.find(p => p.id === sp.refId);
+    if (r && r.name === oldName) r.name = "";
+  });
+  if (mode !== "pos") { // the largest peak of each file
+    S.gref = { ...S.gref, on: true, mode, name };
+    const got = S.specs.filter(sp => applyGlobalRef(sp)), unfitted = got.filter(sp => !sp.fit).length;
+    setBulk(`各ファイルで${mode === "maxArea" ? "面積" : "高さ"}が最大のピークを基準 (= 1) にしました (${got.length} / ${S.specs.length} ファイル)。` +
+      (unfitted ? ` フィットしていない ${unfitted} ファイルは検出時の見積もりで選んでいます。フィットすると選び直します。` : ""));
+    render(); return;
+  }
   if (!Number.isFinite(pos)) { setBulk("基準ピークの位置を入力してください。", true); return; }
   if (!(tol > 0)) { setBulk("探す範囲 (±) に 0 より大きい値を入れてください。", true); return; }
   // from now on every file uses this reference: the ones loaded now, and any added or re-detected later
-  S.gref = { on: true, pos, tol, name, add: $("bRefAdd").checked };
+  S.gref = { on: true, mode: "pos", pos, tol, name, add: $("bRefAdd").checked };
   let hits = 0; const misses = [], added = [];
   for (const sp of S.specs) {
     const r = applyGlobalRef(sp);
@@ -1849,10 +1890,30 @@ function bulkRef(clear) {
 function renderGref() {
   const G = S.gref, el = $("grefState"), u = UNIT(S.specs[0]?.kind);
   el.classList.toggle("on", !!G.on);
-  el.innerHTML = G.on
-    ? `<span class="refbadge">共通の基準</span> <b>${esc(G.name || "(名前なし)")}</b> · ${sig(G.pos, 6)} ${u} ± ${sig(G.tol, 3)} — 全ファイルで有効`
-    : "共通の基準は未設定です。位置 (と名前) を入れて「共通の基準にして全ファイルに付ける」を押してください。";
+  const max = G.mode === "maxArea" || G.mode === "maxHeight";
+  el.innerHTML = !G.on ? "共通の基準は未設定です。決め方を選んで「共通の基準にして全ファイルに付ける」を押してください。"
+    : max ? `<span class="refbadge">共通の基準</span> <b>${esc(G.name || "最大ピーク")}</b> · 各ファイルで${G.mode === "maxArea" ? "面積" : "高さ"}が最大のピーク — 全ファイルで有効`
+    : `<span class="refbadge">共通の基準</span> <b>${esc(G.name || "(名前なし)")}</b> · ${sig(G.pos, 6)} ${u} ± ${sig(G.tol, 3)} — 全ファイルで有効`;
+  // the form follows the chosen way (while it is not being edited, it shows the active setting)
+  if (G.on && document.activeElement !== $("bRefMode")) $("bRefMode").value = G.mode || "pos";
+  syncRefMode();
 }
+function syncRefMode() {
+  const max = $("bRefMode").value !== "pos";
+  $("bRefPosRow").hidden = max; $("bRefFromCur").hidden = max; $("bRefAddBox").hidden = max; $("bRefMaxNote").hidden = !max;
+  $("bRefName").placeholder = max ? "例: 最大ピーク (空欄なら各ピークの名前のまま)" : "例: Si(111)";
+}
+$("bRefMode").addEventListener("change", syncRefMode);
+// this file only: make its largest peak the reference
+function refToLargest(by) {
+  const sp = activeSpec(), pk = sp && largestPeak(sp, by);
+  if (!pk) { setStatus("ピークがありません。", true); return; }
+  sp.refId = pk.id;
+  setStatus(`${by === "area" ? "面積" : "高さ"}が最大のピーク (${sig(pk.c, 5)}) を基準 (面積 = 1) にしました。` + (sp.fit ? "" : " フィット前のため検出時の見積もりで選んでいます。"));
+  render();
+}
+$("refMaxArea").addEventListener("click", () => refToLargest("area"));
+$("refMaxH").addEventListener("click", () => refToLargest("height"));
 
 /* ---------- reports ---------- */
 const MODEL_LABEL = { pvoigt: "擬Voigt (Lorentz 比 η もフィット)", gauss: "Gauss", lorentz: "Lorentz" };
@@ -2100,7 +2161,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
   if (S.trendFig.expMode !== "relayout") S.trendFig.expMode = "scale";
   $("trendSet").dataset.sig = "";
   const g = P.gref || {};
-  S.gref = { on: !!g.on, pos: numOr(g.pos), tol: Number.isFinite(+g.tol) && +g.tol > 0 ? +g.tol : 0.3, name: g.name || "", add: g.add !== false };
+  S.gref = { on: !!g.on, mode: ["maxArea", "maxHeight"].includes(g.mode) ? g.mode : "pos", pos: numOr(g.pos), tol: Number.isFinite(+g.tol) && +g.tol > 0 ? +g.tol : 0.3, name: g.name || "", add: g.add !== false };
   if (S.gref.on) { $("bRefPos").value = S.gref.pos; $("bRefTol").value = S.gref.tol; $("bRefName").value = S.gref.name; $("bRefAdd").checked = S.gref.add; }
   S.cmpLayout = { show: ["both", "trend", "spectra"].includes(P.layout?.show) ? P.layout.show : "both", cols: P.layout?.cols === 2 ? 2 : 1 };
   $("showErr").checked = ui.showErr !== false;

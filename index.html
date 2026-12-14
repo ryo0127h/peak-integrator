@@ -90,6 +90,7 @@
           <label class="f refpick">基準ピーク (面積 = 1)<select id="refSel"></select></label>
           <label class="f">基準ピークの名前 (スペクトル上に表示)<input id="refName" type="text" placeholder="例: Si(111)" autocomplete="off"></label>
         </div>
+        <div class="btns refmax"><button id="refMaxArea" type="button">面積が最大のピークを基準に</button><button id="refMaxH" type="button">高さが最大のピークを基準に</button></div>
         <p class="hint" id="refHint"></p>
       </section>
       <section>
@@ -110,13 +111,19 @@
           <h3>基準ピーク (全ファイル共通)</h3>
           <p class="hint">位置と名前を一度決めると、全ファイルで常にこのピークを基準 (面積 = 1) にします。一気にフィットしたとき、ファイルを追加したとき、自動検出し直したときにも自動で付きます。</p>
           <p class="grefstate" id="grefState"></p>
-          <div class="row">
+          <label class="f">基準の決め方<select id="bRefMode">
+            <option value="pos">位置で指定する (例: Si のピーク)</option>
+            <option value="maxArea">各ファイルの最大ピーク (面積が最大) を 1 にする</option>
+            <option value="maxHeight">各ファイルの最大ピーク (高さが最大) を 1 にする</option>
+          </select></label>
+          <div class="row" id="bRefPosRow">
             <label class="f">位置<input id="bRefPos" type="number" step="any" placeholder="例: 28.44"></label>
             <label class="f">探す範囲 (±)<input id="bRefTol" type="number" step="any" min="0"></label>
           </div>
           <label class="f">名前<input id="bRefName" type="text" placeholder="例: Si(111)" autocomplete="off"></label>
           <button id="bRefFromCur" type="button" class="link">このファイルの基準ピークから入れる</button>
-          <label class="c"><input id="bRefAdd" type="checkbox" checked>見つからないファイルにはその位置にピークを追加する</label>
+          <label class="c" id="bRefAddBox"><input id="bRefAdd" type="checkbox" checked>見つからないファイルにはその位置にピークを追加する</label>
+          <p class="hint" id="bRefMaxNote" hidden>各ファイルの中で一番大きいピークを基準 (面積 = 1) にします。フィットするたびに、フィット後の値で選び直します。名前は空欄でもかまいません。</p>
           <div class="stack">
             <button id="bRefApply" type="button">共通の基準にして全ファイルに付ける</button>
             <button id="bRefClear" type="button">共通の基準をやめる (全ファイルの基準を解除)</button>
