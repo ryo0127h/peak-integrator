@@ -116,10 +116,14 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 @media (max-width: 1100px) { .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } }
 .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.ov-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; }
-.ov-names label { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ov-names { display: grid; grid-template-columns: minmax(0, 560px); gap: 8px; }
+.ov-names label { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .ov-names .sw2 { width: 14px; height: 3px; border-radius: 2px; }
 .ov-names small { grid-column: 2; color: var(--muted); font-size: 11px; margin-top: -4px; overflow-wrap: anywhere; }
+.row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ov-names .ordbtns { grid-column: 3; grid-row: 1; display: flex; gap: 4px; }
+.ov-names .ordbtns button { min-width: 32px; min-height: 32px; padding: 0 6px; }
+.linkish { background: none; border: 0; padding: 0 2px; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; }
 .colctl { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; font-weight: 400; color: var(--muted); }
 .colctl label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
 label.pick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

@@ -118,10 +118,14 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 @media (max-width: 1100px) { .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } }
 .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.ov-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; }
-.ov-names label { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ov-names { display: grid; grid-template-columns: minmax(0, 560px); gap: 8px; }
+.ov-names label { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .ov-names .sw2 { width: 14px; height: 3px; border-radius: 2px; }
 .ov-names small { grid-column: 2; color: var(--muted); font-size: 11px; margin-top: -4px; overflow-wrap: anywhere; }
+.row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ov-names .ordbtns { grid-column: 3; grid-row: 1; display: flex; gap: 4px; }
+.ov-names .ordbtns button { min-width: 32px; min-height: 32px; padding: 0 6px; }
+.linkish { background: none; border: 0; padding: 0 2px; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; }
 .colctl { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; font-weight: 400; color: var(--muted); }
 .colctl label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
 label.pick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -1538,9 +1542,10 @@ function renderTrend(qty, fitted, groups) {
   $("trend").hidden = !!why; $("trendEmpty").hidden = !why; $("trendEmpty").textContent = why;
   if (why) { Plotly.purge("trend"); return; }
   const showErr = $("showErr").checked, tr = [];
+  const rank = new Map(byOrder(f.order, series.map(s => seriesKey(s.g))).map((k, i) => [k, i + 1]));
   for (const s of series) {
     const color = PALETTE[s.k % PALETTE.length], label = f.names[seriesKey(s.g)] || groupLabel(s.g);
-    tr.push({ x: s.pts.map(o => o.x), y: s.pts.map(o => o.v), name: esc(label), legendgroup: `g${s.k}`, mode: "markers", type: "scatter",
+    tr.push({ x: s.pts.map(o => o.x), y: s.pts.map(o => o.v), name: esc(label), legendgroup: `g${s.k}`, legendrank: rank.get(seriesKey(s.g)), mode: "markers", type: "scatter",
       // "not detected" points (0) are drawn as open circles
       marker: { size: 9, color, symbol: s.pts.map(o => (o.zero ? "circle-open" : "circle")), line: { width: s.pts.map(o => (o.zero ? 2 : 1)), color: s.pts.map(o => (o.zero ? color : "#ffffff")) } },
       error_y: { type: "data", array: s.pts.map(o => o.e), visible: showErr, color, thickness: 1, width: 3 },
@@ -1580,18 +1585,18 @@ function renderTrend(qty, fitted, groups) {
 }
 // the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, names: {}, open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, names: {}, order: [], open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 const seriesKey = g => g.name || sig(g.mean, 4); // legend names follow the peak, by its name or rounded centre
 function renderTrendSettings(series) {
   const f = S.trendFig, box = $("trendSet");
-  const rows = series.map(s => [seriesKey(s.g), groupLabel(s.g), PALETTE[s.k % PALETTE.length]]);
+  const byKey = new Map(series.map(s => [seriesKey(s.g), s]));
+  const rows = byOrder(f.order, [...byKey.keys()]).map(k => { const s = byKey.get(k), label = groupLabel(s.g);
+    return [k, label, PALETTE[s.k % PALETTE.length], { value: f.names[k] || "", placeholder: label }]; });
   const key = rows.map(r => r[0]).join("|");
-  if (box.dataset.sig === key && box.innerHTML) return; // rebuilt only when the plotted peaks change
+  if (box.dataset.sig === key && box.innerHTML) return; // rebuilt only when the plotted peaks or their order change
   box.dataset.sig = key; box.open = !!f.open;
-  box.innerHTML = settingsHTML(f, rows.map(([k, label, color]) => `<label><span class="sw2" style="background:${color}"></span>
-      <input type="text" data-name="${esc(k)}" value="${esc(f.names[k] || "")}" placeholder="${esc(label)}" aria-label="${esc(label)} の凡例名" autocomplete="off">
-      <small>${esc(label)}</small></label>`).join("") || '<span class="hint">グラフに入れたピークがありません。</span>', true);
+  box.innerHTML = settingsHTML(f, legendRows(rows) || '<span class="hint">グラフに入れたピークがありません。</span>', true);
 }
 const ovDefaultName = sp => sp.name + (ptOf(sp) ? ` (${ptText(sp)})` : "");
 // "nice" axis numbers: a step of 1, 2, 2.5 or 5 × 10ⁿ giving about `target` ticks, and a range snapped outward to that step
@@ -1628,7 +1633,18 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({})) {
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, fontSize: 12, expW: NaN, expH: NaN, names: {}, open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN,
+  names: {}, order: [], open: false });
+const REF_STYLES = [["all", "点線 + ▼ + 名前"], ["line", "点線 + 名前"], ["mark", "▼ + 名前"], ["nolabel", "点線 + ▼ (名前なし)"]];
+// legend order: the keys in `order` come first in that order, any others after them in their natural order
+function byOrder(order, keys) {
+  const pos = new Map((order || []).map((k, i) => [String(k), i]));
+  return keys.map((k, i) => [k, pos.has(String(k)) ? pos.get(String(k)) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(a => a[0]);
+}
+const legendRows = rows => rows.map(([k, label, color, ph], i, all) => `<label data-row="${esc(k)}"><span class="sw2" style="background:${color}"></span>
+      <input type="text" data-name="${esc(k)}" value="${esc(ph.value)}" placeholder="${esc(ph.placeholder)}" aria-label="${esc(label)} の凡例名" autocomplete="off">
+      <small>${esc(label)}</small>
+      <span class="ordbtns"><button type="button" data-ord="up" data-key="${esc(k)}" ${i === 0 ? "disabled" : ""} aria-label="${esc(label)} を上へ" title="上へ">↑</button><button type="button" data-ord="down" data-key="${esc(k)}" ${i === all.length - 1 ? "disabled" : ""} aria-label="${esc(label)} を下へ" title="下へ">↓</button></span></label>`).join("");
 const FIG_NUM = ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], FIG_BOOL = ["xAuto", "yAuto", "grid", "legend", "offset", "showRef"];
 // text size (px, on screen and in saved images) and the size of a saved image (px; empty = as on screen)
 const FIG_SIZE = ["fontSize", "expW", "expH"];
@@ -1658,23 +1674,27 @@ function settingsHTML(f, namesHTML, isTrend) {
           ${isTrend ? '<p class="hint xcat-note" hidden>横軸がラベルのときは、範囲と目盛りは指定できません。</p>' : ""}</fieldset>
         <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
           <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div></fieldset>
-        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}${isTrend ? "" : box("offset", "縦にずらして重ねる") + box("showRef", "基準ピーク (Si など) の位置を表示")}</fieldset>
+        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}${isTrend ? "" : box("offset", "縦にずらして重ねる") + box("showRef", "基準ピーク (Si など) の位置を表示") + `
+          <label class="f">基準ピークの表記<input type="text" data-k="refLabel" value="${esc(f.refLabel || "")}" placeholder="自動 (ピーク名)" autocomplete="off"></label>
+          <label class="f">基準ピークの描き方<select data-k="refStyle">${REF_STYLES.map(([v, l]) => `<option value="${v}" ${(f.refStyle || "all") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <p class="hint">表記に {pos} と書くとその位置の数値が入ります (例: Si(111) {pos}°)。</p>`}</fieldset>
         <fieldset><legend>文字と保存サイズ</legend>
           <label class="f">文字の大きさ (px)<input type="number" min="6" max="48" step="1" data-k="fontSize" value="${fontOf(f)}"></label>
-          <div class="row3"><label class="f">保存時の幅 (px)<input type="number" min="100" max="6000" step="10" data-k="expW" value="${num("expW")}" placeholder="画面と同じ"></label>
+          <div class="row2"><label class="f">保存時の幅 (px)<input type="number" min="100" max="6000" step="10" data-k="expW" value="${num("expW")}" placeholder="画面と同じ"></label>
             <label class="f">保存時の高さ (px)<input type="number" min="100" max="6000" step="10" data-k="expH" value="${num("expH")}" placeholder="画面と同じ"></label></div>
           <p class="hint">文字の大きさは画面と保存画像の両方に効きます。保存時の幅・高さを空欄にすると画面の大きさで保存します。解像度 (2×, 4×) はこの大きさに掛かります。</p></fieldset>
       </div>
-      <fieldset><legend>凡例名</legend><div class="ov-names">${namesHTML}</div></fieldset>
+      <fieldset><legend>凡例名と並び順</legend><div class="ov-names">${namesHTML}</div>
+        <p class="hint">↑↓ で凡例の並び順を変えられます。<button type="button" class="linkish" data-ord="reset">元の順に戻す</button></p></fieldset>
       <p class="status figmsg" role="status"></p>
       <div class="btns"><button type="button" data-figact="reset">${isTrend ? "このグラフ" : "この図"}の設定を初期値に戻す</button></div>
       <p class="hint">「自動」のあいだは、データの範囲からきりのよい最小・最大・目盛り間隔 (1, 2, 2.5, 5 × 10ⁿ) を決めて入力欄に表示します。数値を書き換えるとその軸は手動になります。軸名と凡例名は空欄なら自動です。</p>`;
 }
 function figCardHTML(f, i, all) {
   const shown = figSpecs(f, all);
-  const names = shown.map(sp => `<label><span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>
-        <input type="text" data-name="${sp.id}" value="${esc(f.names[sp.id] || "")}" placeholder="${esc(ovDefaultName(sp))}" aria-label="${esc(sp.name)} の凡例名" autocomplete="off">
-        <small>${esc(sp.name)}</small></label>`).join("") || '<span class="hint">表示するデータがありません。</span>';
+  const bySid = new Map(shown.map(sp => [String(sp.id), sp]));
+  const names = legendRows(byOrder(f.order, [...bySid.keys()]).map(k => { const sp = bySid.get(k);
+    return [k, sp.name, colorOfSpec(sp, all), { value: f.names[sp.id] || "", placeholder: ovDefaultName(sp) }]; })) || '<span class="hint">表示するデータがありません。</span>';
   return `<article class="figcard" data-fig="${f.id}">
     <div class="fighead">
       <label class="f figname">図の名前<input type="text" data-k="title" value="${esc(f.title)}" placeholder="図 ${i + 1}" autocomplete="off"></label>
@@ -1732,10 +1752,11 @@ function renderFigure(f, i, all) {
   let step = 0;
   if (f.offset) for (const { y } of series) if (y.length) step = Math.max(step, 0.35 * (arrMax(y) - arrMin(y)));
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const rank = new Map(byOrder(f.order, specs.map(sp => String(sp.id))).map((k, i) => [k, i + 1]));
   const traces = series.map(({ sp, x, y }, k) => {
     const ys = Float64Array.from(y, v => v + k * step);
     if (x.length) { x0 = Math.min(x0, x[0]); x1 = Math.max(x1, x[x.length - 1]); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys)); }
-    return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
+    return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), legendrank: rank.get(String(sp.id)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
   });
   const refs = f.showRef ? refMarks(series, traces, all) : [];
   const pad = 0.04 * ((y1 - y0) || 1);
@@ -1755,15 +1776,17 @@ function renderFigure(f, i, all) {
   if (f.showRef && !refs.length) warns.push("基準ピークが設定されたファイルが無いため、基準ピークの位置は表示していません。");
   const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
   // reference peak: a dotted line with its name, and a ▼ above the peak in each file
-  const shapes = [], annotations = [];
+  const shapes = [], annotations = [], autoRef = [...new Set(refs.map(r => r.name))].join(" / ");
+  if (q("refLabel")) q("refLabel").placeholder = autoRef ? `自動: ${autoRef}` : "自動 (ピーク名)";
   if (refs.length) {
-    const cs = refs.map(r => r.c), span = Math.abs(x1 - x0) || 1;
+    const style = f.refStyle || "all", cs = refs.map(r => r.c), span = Math.abs(x1 - x0) || 1;
     const lines = Math.max(...cs) - Math.min(...cs) < 0.02 * span ? [{ c: cs.reduce((a, b) => a + b, 0) / cs.length, color: REF_COLOR }] : refs.map(r => ({ c: r.c, color: r.color }));
-    for (const l of lines) shapes.push({ type: "line", xref: "x", yref: "paper", x0: l.c, x1: l.c, y0: 0, y1: 1, layer: "below", line: { color: l.color, width: 1, dash: "dot" } });
-    const names = [...new Set(refs.map(r => r.name))];
-    annotations.push({ x: lines[0].c, xref: "x", y: 1, yref: "paper", yanchor: "top", xanchor: "left", xshift: 3, showarrow: false, text: esc(names.join(" / ")),
+    if (style !== "mark") for (const l of lines) shapes.push({ type: "line", xref: "x", yref: "paper", x0: l.c, x1: l.c, y0: 0, y1: 1, layer: "below", line: { color: l.color, width: 1, dash: "dot" } });
+    // the label: the user's own wording ({pos} = the position), or the peak name(s)
+    const text = f.refLabel ? f.refLabel.split("{pos}").join(sig(lines[0].c, 4)) : autoRef;
+    if (style !== "nolabel" && text) annotations.push({ x: lines[0].c, xref: "x", y: 1, yref: "paper", yanchor: "top", xanchor: "left", xshift: 3, showarrow: false, text: esc(text),
       font: { size: T.tick, color: REF_COLOR }, bgcolor: "rgba(255,255,255,0.85)", borderpad: 2 });
-    traces.push({ x: refs.map(r => r.c), y: refs.map(r => r.y + pad), mode: "markers", type: "scatter", showlegend: false, name: "基準ピーク",
+    if (style !== "line") traces.push({ x: refs.map(r => r.c), y: refs.map(r => r.y + pad), mode: "markers", type: "scatter", showlegend: false, name: "基準ピーク",
       marker: { symbol: "triangle-down", size: Math.round(T.fs * 0.75), color: refs.map(r => r.color), line: { width: 0 } },
       customdata: refs.map(r => [r.file, r.name]), hovertemplate: `%{customdata[0]}<br>基準 %{customdata[1]}: %{x:.4g}<extra></extra>` });
   }
@@ -1820,6 +1843,26 @@ $("cmpGraphs").addEventListener("change", e => {
   redrawFig(f);
 });
 $("cmpGraphs").addEventListener("toggle", e => { const f = e.target.matches?.("details") && figOf(e.target); if (f) f.open = e.target.open; }, true);
+// legend order: ↑↓ move a row; the order covers the rows shown now, keys not shown keep their place after them
+$("cmpGraphs").addEventListener("click", e => {
+  const b = e.target.closest("[data-ord]"), f = b && figOf(b);
+  if (!f) return;
+  e.preventDefault(); // the buttons sit inside <label>s
+  const box = b.closest("fieldset").querySelector(".ov-names");
+  const keys = [...box.querySelectorAll("[data-row]")].map(r => r.dataset.row);
+  if (b.dataset.ord === "reset") f.order = [];
+  else {
+    const i = keys.indexOf(b.dataset.key), j = b.dataset.ord === "up" ? i - 1 : i + 1;
+    if (i < 0 || j < 0 || j >= keys.length) return;
+    [keys[i], keys[j]] = [keys[j], keys[i]];
+    f.order = [...keys, ...(f.order || []).filter(k => !keys.includes(String(k)))];
+  }
+  const again = b.dataset.ord !== "reset" && `[data-ord="${b.dataset.ord}"][data-key="${CSS.escape(b.dataset.key)}"]`;
+  if (f === S.trendFig) { $("trendSet").dataset.sig = ""; renderCompare(); }
+  else { $("figList").dataset.sig = ""; renderFigures(sortedSpecs()); }
+  const card = f === S.trendFig ? $("trendCard") : $("figList").querySelector(`[data-fig="${f.id}"]`);
+  if (again) card?.querySelector(again)?.focus(); // keep the keyboard on the moved row
+});
 $("cmpGraphs").addEventListener("click", e => {
   const b = e.target.closest("[data-figact]"), f = b && figOf(b);
   if (!f) return;
@@ -2361,6 +2404,9 @@ async function restoreProject(P, say, { refit = true } = {}) {
     FIG_BOOL.forEach(k => { f[k] = o[k] !== false; });
     FIG_SIZE.forEach(k => { f[k] = numOr(o[k]); });
     f.fontSize = fontOf(f);
+    f.order = Array.isArray(o.order) ? o.order.map(String) : [];
+    f.refLabel = typeof o.refLabel === "string" ? o.refLabel : "";
+    if (!REF_STYLES.some(([v]) => v === f.refStyle)) f.refStyle = "all";
     return f;
   });
   S.nextFigId = maxOf(S.figs, f => f.id) + 1;
@@ -2375,6 +2421,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
   ["xAuto", "yAuto", "grid", "legend"].forEach(k => { S.trendFig[k] = tf[k] !== false; });
   FIG_SIZE.forEach(k => { S.trendFig[k] = numOr(tf[k]); });
   S.trendFig.fontSize = fontOf(S.trendFig);
+  S.trendFig.order = Array.isArray(tf.order) ? tf.order.map(String) : [];
   $("trendSet").dataset.sig = "";
   const g = P.gref || {};
   S.gref = { on: !!g.on, pos: numOr(g.pos), tol: Number.isFinite(+g.tol) && +g.tol > 0 ? +g.tol : 0.3, name: g.name || "", add: g.add !== false };
