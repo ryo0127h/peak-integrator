@@ -1,4 +1,4 @@
-"""Build the standalone site from the shared source: index.html + style.css + app.js (+ config.js left to the user)."""
+"""Build the standalone site from the shared source: index.html + style.css + app.js. Nothing is stored on any server: work is saved as project files on the user's computer."""
 import base64, hashlib, pathlib, re, sys, urllib.request
 
 src, outdir = sys.argv[1:3]
@@ -16,7 +16,6 @@ body = h[h.index("</style>") + len("</style>"):].replace("<script>\n" + js + "</
 
 CDN = {
     "plotly": "https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js",
-    "supabase": "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.97.0/dist/umd/supabase.js",
 }
 def sri(url):  # Subresource Integrity: the browser refuses the file if its contents ever change
     data = urllib.request.urlopen(url, timeout=60).read()
@@ -25,7 +24,7 @@ tags = "\n".join(f'<script src="{u}" integrity="{sri(u)}" crossorigin="anonymous
 
 csp = ("default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; "
        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
-       "img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co; worker-src 'self' blob:; "
+       "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; "
        "object-src 'none'; base-uri 'none'; form-action 'none'")
 
 index = f"""<!doctype html>
@@ -40,7 +39,6 @@ index = f"""<!doctype html>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 {tags}
-<script src="config.js"></script>
 </head>
 <body>
 {body}
@@ -52,14 +50,4 @@ base_css = "html { color-scheme: light; }\nbody { margin: 0; }\nimg { max-width:
 (out / "index.html").write_text(index, encoding="utf-8")
 (out / "style.css").write_text(base_css + css, encoding="utf-8")
 (out / "app.js").write_text(js, encoding="utf-8")
-cfg = out / "config.js"
-if not cfg.exists():  # never overwrite the user's own settings
-    cfg.write_text("""// Peak Integrator の設定
-// supabaseUrl と supabaseKey が空のままだと、ログインとクラウド保存は無効になり、暗号化ファイルの保存だけが使えます。
-window.PI_CONFIG = {
-  supabaseUrl: "",      // 例: "https://abcdefgh.supabase.co"  (Supabase の Project URL)
-  supabaseKey: "",      // Publishable key (または anon key)。公開してよい鍵です。secret key / service_role key は絶対に書かないこと
-  allowSignup: false,   // false: 管理者が Supabase でユーザーを追加する (研究室での試用)。true: 誰でも新規登録できる (一般公開)
-};
-""", encoding="utf-8")
 print("built:", [p.name for p in out.iterdir()])

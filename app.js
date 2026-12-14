@@ -928,7 +928,7 @@ function renderTrend(qty, fitted, groups) {
 }
 // the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, legendPos: "right", names: {}, order: [], open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", legendPos: "right", names: {}, order: [], open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 const seriesKey = g => g.name || sig(g.mean, 4); // legend names follow the peak, by its name or rounded centre
 function renderTrendSettings(series) {
@@ -976,7 +976,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({})) {
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN,
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", gap: NaN, stack: [],
   legendPos: "right", names: {}, order: [], open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
@@ -1009,9 +1009,26 @@ S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true }); // start with 
 const figSpecs = (f, all) => (f.samples === null ? all : all.filter(sp => f.samples.includes(sp.id)));
 const figTitle = (f, i) => f.title || `図 ${i + 1}`;
 const colorOfSpec = (sp, all) => PALETTE[Math.max(0, all.indexOf(sp)) % PALETTE.length]; // a file keeps its colour in every figure
+const figMoveHTML = (i, n) => `<span class="figmove"><button type="button" data-figact="up" ${i === 0 ? "disabled" : ""} title="このグラフを前へ" aria-label="このグラフを前へ">↑</button><button type="button" data-figact="down" ${i === n - 1 ? "disabled" : ""} title="このグラフを後ろへ" aria-label="このグラフを後ろへ">↓</button></span>`;
 const saveBarHTML = (target, base) => `<span class="savebar" data-target="${target}" data-base="${esc(base)}"></span>`;
 // the "axes, ticks and legend" panel shared by spectrum figures and the trend graph (isTrend: no offset option, a note for label axes)
-function settingsHTML(f, namesHTML, isTrend, isDiff) {
+// the stacking order (top of the list = top of the graph) of a figure's curves; rows: [key, label, color]
+const stackRows = rows => rows.map(([k, label, color], i, all) => `<div class="srow" data-srow="${esc(k)}"><span class="sw2" style="background:${color}"></span>
+      <span class="slabel">${esc(label)}</span>
+      <span class="ordbtns"><button type="button" data-sord="up" data-key="${esc(k)}" ${i === 0 ? "disabled" : ""} aria-label="${esc(label)} を上へ" title="上へ">↑</button><button type="button" data-sord="down" data-key="${esc(k)}" ${i === all.length - 1 ? "disabled" : ""} aria-label="${esc(label)} を下へ" title="下へ">↓</button></span></div>`).join("");
+function stackHTML(f, rows) {
+  return `<fieldset class="stackset"><legend>重ねる順と間隔 (「縦にずらして重ねる」のとき)</legend>
+        <label class="f gapf">曲線の間隔 (縦軸の単位)<input type="number" step="any" min="0" data-k="gap" value="${Number.isFinite(f.gap) ? f.gap : ""}" placeholder="自動"></label>
+        <div class="stack-list">${stackRows(rows) || '<span class="hint">表示するものがありません。</span>'}</div>
+        <p class="hint">上の行ほどグラフの上に描きます。間隔を空欄にすると自動 (一番大きい曲線の高さの 35 %) です。
+          <button type="button" class="linkish" data-sord="legend">凡例の並びに合わせる</button> <button type="button" class="linkish" data-sord="reset">元の順に戻す</button></p></fieldset>`;
+}
+// the offset level of each key: the first key in the stacking order is drawn on top
+function stackLevels(f, keys) {
+  const top = byOrder(f.stack, keys);
+  return new Map(top.map((k, i) => [String(k), top.length - 1 - i]));
+}
+function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
   const num = k => (Number.isFinite(f[k]) ? f[k] : "");
   const box = (k, label) => `<label class="c"><input type="checkbox" data-k="${k}" ${f[k] ? "checked" : ""}>${label}</label>`;
   const field = (k, label) => `<label class="f">${label}<input type="number" step="any" data-k="${k}" value="${num(k)}"></label>`;
@@ -1034,8 +1051,12 @@ function settingsHTML(f, namesHTML, isTrend, isDiff) {
           <label class="f">文字の大きさ (px)<input type="number" min="6" max="48" step="1" data-k="fontSize" value="${fontOf(f)}"></label>
           <div class="row2"><label class="f">保存時の幅 (px)<input type="number" min="100" max="6000" step="10" data-k="expW" value="${num("expW")}" placeholder="画面と同じ"></label>
             <label class="f">保存時の高さ (px)<input type="number" min="100" max="6000" step="10" data-k="expH" value="${num("expH")}" placeholder="画面と同じ"></label></div>
-          <p class="hint">文字の大きさは画面と保存画像の両方に効きます。保存時の幅・高さを空欄にすると画面の大きさで保存します。解像度 (2×, 4×) はこの大きさに掛かります。</p></fieldset>
+          <label class="f">保存時の大きさの変え方<select data-k="expMode">
+            <option value="scale" ${(f.expMode || "scale") === "scale" ? "selected" : ""}>全体を拡大・縮小 (文字・線・余白も同じ比率で)</option>
+            <option value="relayout" ${f.expMode === "relayout" ? "selected" : ""}>描く範囲だけ変える (文字の大きさはそのまま)</option></select></label>
+          <p class="hint">文字の大きさは画面と保存画像の両方に効きます。「全体を拡大・縮小」では、画面の見た目の縮尺のまま画像全体を指定の大きさにします (幅か高さの片方だけでも可。もう片方は画面の縦横比に合わせます)。幅・高さが空欄なら画面の大きさで保存します。解像度 (2×, 4×) はこの大きさに掛かります。</p></fieldset>
       </div>
+      ${isTrend ? "" : stackHTML(f, stackRowsData || [])}
       <fieldset><legend>凡例名と並び順</legend><div class="ov-names">${namesHTML}</div>
         <p class="hint">↑↓ で凡例の並び順を変えられます。<button type="button" class="linkish" data-ord="reset">元の順に戻す</button></p></fieldset>
       <p class="status figmsg" role="status"></p>
@@ -1057,7 +1078,7 @@ function figCardHTML(f, i, all) {
           <option value="height" ${f.mode === "height" ? "selected" : ""}>基準ピークの高さで規格化 (頂点 = 1)</option>
         </select>
       </label>
-      <div class="btns">${saveBarHTML(`fig-${f.id}`, figTitle(f, i))}<button type="button" data-figact="dup">複製</button>
+      <div class="btns">${figMoveHTML(i, S.figs.length)}${saveBarHTML(`fig-${f.id}`, figTitle(f, i))}<button type="button" data-figact="dup">複製</button>
         <button type="button" class="danger" data-figact="del" ${S.figs.length === 1 ? "disabled" : ""}>削除</button></div>
     </div>
     <fieldset class="figsamples"><legend>表示するデータ</legend>
@@ -1066,7 +1087,7 @@ function figCardHTML(f, i, all) {
         <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}</label>`).join("")}</div>
     </fieldset>
     <div class="plotbox figure"><div class="cplot" id="fig-${f.id}"></div><div class="placeholder figempty" hidden>表示するデータを選んでください。</div></div>
-    <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false)}</details>
+    <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false, false, byOrder(f.stack, [...bySid.keys()]).map(k => [k, bySid.get(k).name, colorOfSpec(bySid.get(k), all)]))}</details>
   </article>`;
 }
 function renderFigures(all) {
@@ -1099,12 +1120,12 @@ function renderFigure(f, i, all) {
   if (!specs.length) { Plotly.purge(plotDiv); const m = card.querySelector(".figmsg"); m.textContent = warns.join(" "); m.classList.toggle("warn", warns.length > 0); return; }
   const kind0 = specs[0].kind || "generic";
   const yBase = f.mode === "area" ? "Normalized intensity (/ A_ref)" : f.mode === "height" ? "Normalized intensity (/ I_ref)" : "Intensity";
-  let step = 0;
-  if (f.offset) for (const { y } of series) if (y.length) step = Math.max(step, 0.35 * (arrMax(y) - arrMin(y)));
+  const step = stackStep(f, series, q);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   const rank = new Map(byOrder(f.order, specs.map(sp => String(sp.id))).map((k, i) => [k, i + 1]));
-  const traces = series.map(({ sp, x, y }, k) => {
-    const ys = Float64Array.from(y, v => v + k * step);
+  const level = stackLevels(f, specs.map(sp => String(sp.id)));
+  const traces = series.map(({ sp, x, y }) => {
+    const off = level.get(String(sp.id)) * step, ys = Float64Array.from(y, v => v + off);
     if (x.length) { x0 = Math.min(x0, x[0]); x1 = Math.max(x1, x[x.length - 1]); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys)); }
     return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), legendrank: rank.get(String(sp.id)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
   });
@@ -1132,6 +1153,14 @@ function renderFigure(f, i, all) {
     margin: T.margin, title: { text: esc(figTitle(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
     showlegend: f.legend && specs.length <= 20, legend: legendOf(f, T),
     shapes, annotations, xaxis, yaxis }, PCFG);
+}
+// the vertical spacing of stacked curves: the user's value, or 35 % of the tallest curve (shown as the placeholder)
+function stackStep(f, series, q) {
+  let auto = 0;
+  for (const { y } of series) if (y.length) auto = Math.max(auto, 0.35 * (arrMax(y) - arrMin(y)));
+  if (q("gap")) q("gap").placeholder = auto ? `自動 (${sig(auto, 3)})` : "自動";
+  if (!f.offset || series.length < 2) return 0;
+  return Number.isFinite(f.gap) && f.gap >= 0 ? f.gap : auto;
 }
 // reference peak: a dotted line with its name, and a ▼ above the peak in each file
 function drawRefs(f, refs, span, pad, T, traces, shapes, annotations, q) {
@@ -1206,6 +1235,7 @@ onGraphs("change", e => {
   } else if (t.dataset.k) {
     const k = t.dataset.k;
     if (FIG_BOOL.includes(k) || k === "zero") { f[k] = t.checked; t.blur(); }
+    else if (k === "gap") { const v = parseFloat(t.value); f.gap = v >= 0 ? v : NaN; t.value = Number.isFinite(f.gap) ? f.gap : ""; f.yAuto = true; }
     else if (FIG_SIZE.includes(k)) {
       const v = parseFloat(t.value);
       f[k] = k === "fontSize" ? (v >= 6 && v <= 48 ? v : 12) : v >= 100 && v <= 6000 ? v : NaN;
@@ -1219,20 +1249,24 @@ onGraphs("toggle", e => { const f = e.target.matches?.("details") && figOf(e.tar
 const cardOf = f => (f === S.trendFig ? $("trendCard") : document.querySelector(`[data-fig="${isDfig(f) ? "d" : ""}${f.id}"]`));
 const rebuildCards = f => { (f === S.trendFig ? $("trendSet") : isDfig(f) ? $("dfList") : $("figList")).dataset.sig = ""; };
 // legend order: ↑↓ move a row; the order covers the rows shown now, keys not shown keep their place after them
+// stacking order (data-sord) works the same way on its own list
 onGraphs("click", e => {
-  const b = e.target.closest("[data-ord]"), f = b && figOf(b);
+  const b = e.target.closest("[data-ord], [data-sord]"), f = b && figOf(b);
   if (!f) return;
   e.preventDefault(); // the buttons sit inside <label>s
-  const box = b.closest("fieldset").querySelector(".ov-names");
-  const keys = [...box.querySelectorAll("[data-row]")].map(r => r.dataset.row);
-  if (b.dataset.ord === "reset") f.order = [];
+  const stack = b.hasAttribute("data-sord"), field = stack ? "stack" : "order", act = stack ? b.dataset.sord : b.dataset.ord, attr = stack ? "data-sord" : "data-ord";
+  const box = b.closest("fieldset").querySelector(stack ? ".stack-list" : ".ov-names");
+  const keys = [...box.querySelectorAll(stack ? "[data-srow]" : "[data-row]")].map(r => (stack ? r.dataset.srow : r.dataset.row));
+  if (act === "reset") f[field] = [];
+  else if (act === "legend") f.stack = byOrder(f.order, keys).map(String);
   else {
-    const i = keys.indexOf(b.dataset.key), j = b.dataset.ord === "up" ? i - 1 : i + 1;
+    const i = keys.indexOf(b.dataset.key), j = act === "up" ? i - 1 : i + 1;
     if (i < 0 || j < 0 || j >= keys.length) return;
     [keys[i], keys[j]] = [keys[j], keys[i]];
-    f.order = [...keys, ...(f.order || []).filter(k => !keys.includes(String(k)))];
+    f[field] = [...keys, ...(f[field] || []).filter(k => !keys.includes(String(k)))];
   }
-  const again = b.dataset.ord !== "reset" && `[data-ord="${b.dataset.ord}"][data-key="${CSS.escape(b.dataset.key)}"]`;
+  if (stack) f.yAuto = true;
+  const again = (act === "up" || act === "down") && `[${attr}="${act}"][data-key="${CSS.escape(b.dataset.key)}"]`;
   rebuildCards(f); redrawFig(f);
   if (again) cardOf(f)?.querySelector(again)?.focus(); // keep the keyboard on the moved row
 });
@@ -1245,6 +1279,15 @@ onGraphs("click", e => {
     return;
   }
   const list = isDfig(f) ? S.dfigs : S.figs, i = list.indexOf(f), title = isDfig(f) ? dfigTitle(f, i) : figTitle(f, i);
+  if (act === "up" || act === "down") { // move the whole graph card
+    const j = act === "up" ? i - 1 : i + 1;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    rebuildCards(f); redrawFig(f);
+    cardOf(f)?.querySelector(`[data-figact="${act}"]:not(:disabled)`)?.focus();
+    cardOf(f)?.scrollIntoView({ block: "nearest" });
+    return;
+  }
   if (act === "dup") list.splice(i + 1, 0, { ...structuredClone(f), id: isDfig(f) ? S.nextDfigId++ : S.nextFigId++, title: `${title} のコピー` });
   if (act === "del" && list.length > 1) list.splice(i, 1);
   if (act === "reset") Object.assign(f, isDfig(f)
@@ -1339,7 +1382,7 @@ function dfigCardHTML(f, i, all) {
       <label class="f figname">グラフの名前<input type="text" data-k="title" value="${esc(f.title)}" placeholder="差スペクトル ${i + 1}" autocomplete="off"></label>
       <label class="f figmode">縦軸の値 (引き算もこの値で行います)
         <select data-k="mode">${MODE_OPTS.map(([v, l]) => `<option value="${v}" ${f.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <div class="btns">${saveBarHTML(`dfig-${f.id}`, dfigTitle(f, i))}<button type="button" data-figact="dup">複製</button>
+      <div class="btns">${figMoveHTML(i, S.dfigs.length)}${saveBarHTML(`dfig-${f.id}`, dfigTitle(f, i))}<button type="button" data-figact="dup">複製</button>
         <button type="button" class="danger" data-figact="del" ${S.dfigs.length === 1 ? "disabled" : ""}>削除</button></div>
     </div>
     <fieldset class="figsamples"><legend>グラフに載せるもの</legend>
@@ -1350,7 +1393,7 @@ function dfigCardHTML(f, i, all) {
       <div class="chips">${all.map(sp => chip(`s${sp.id}`, f.specIds.includes(sp.id), false, colorOfSpec(sp, all), sp.name)).join("")}</div>
     </fieldset>
     <div class="plotbox figure"><div class="cplot" id="dfig-${f.id}"></div><div class="placeholder figempty" hidden></div></div>
-    <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false, true)}</details>
+    <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false, true, byOrder(f.stack, items.map(it => it.key)).map(k => [k, byK.get(k).label, byK.get(k).color]))}</details>
   </article>`;
 }
 function renderDiff() {
@@ -1388,12 +1431,12 @@ function renderDiffFigure(f, i, all) {
   if (!series.length) { Plotly.purge(plotDiv); say(); return; }
   const sp0 = series.find(s => s.sp)?.sp || specById(series[0].d.a), kind0 = sp0?.kind || "generic";
   const onlyDiff = series.every(s => s.d), yBase = (onlyDiff ? "Δ " : "") + (MODE_Y[f.mode] || "Intensity");
-  let step = 0;
-  if (f.offset && series.length > 1) for (const { y } of series) if (y.length) step = Math.max(step, 0.35 * (arrMax(y) - arrMin(y)));
+  const step = stackStep(f, series, q);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   const rank = new Map(byOrder(f.order, series.map(s => s.key)).map((k, j) => [k, j + 1]));
-  const traces = series.map((s, k) => {
-    s.off = k * step;
+  const level = stackLevels(f, series.map(s => s.key));
+  const traces = series.map(s => {
+    s.off = level.get(s.key) * step;
     const ys = Float64Array.from(s.y, v => v + s.off), xa = s.x[0], xb = s.x[s.x.length - 1];
     x0 = Math.min(x0, xa, xb); x1 = Math.max(x1, xa, xb); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys));
     if (s.d && f.zero) { y0 = Math.min(y0, s.off); y1 = Math.max(y1, s.off); }
@@ -1511,9 +1554,7 @@ const toastSay = msg => { $("undoBtn").hidden = true; showToast(msg); };
 async function exportPlot(target, base, fmt, scale) {
   const gd = $(target);
   if (!gd || gd.hidden || !gd.data?.length || !gd._fullLayout) { toastSay("保存できるグラフがありません。先にグラフを表示してください。"); return; }
-  // a figure's own "saved size" wins over its size on screen; the text keeps its px size, so a bigger image reads smaller text
-  const f = gd.closest("[data-fig]") ? figOf(gd) : null;
-  const w = Math.round(f && Number.isFinite(f.expW) ? f.expW : gd._fullLayout.width), h = Math.round(f && Number.isFinite(f.expH) ? f.expH : gd._fullLayout.height);
+  const f = gd.closest("[data-fig]") ? figOf(gd) : null, { w, h, k } = exportGeometry(f, gd._fullLayout.width, gd._fullLayout.height);
   const lay = JSON.parse(JSON.stringify(gd.layout));
   Object.assign(lay, { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", width: w, height: h, font: { ...(lay.font || {}), color: "#000000" } });
   for (const k of Object.keys(lay)) if (/^[xy]axis\d*$/.test(k)) {
@@ -1528,8 +1569,34 @@ async function exportPlot(target, base, fmt, scale) {
   if (lay.title?.font) lay.title.font.color = "#18222b";
   const name = `${(base || "graph").replace(/[\\/:*?"<>|]+/g, "_")}_${fmtDate(new Date()).replace(/[: ]/g, "-")}.${fmt === "jpeg" ? "jpg" : fmt}`;
   try {
-    await saveFile(name, async () => dataUrlToBlob(await Plotly.toImage({ data: gd.data, layout: lay }, { format: fmt, width: w, height: h, scale: fmt === "svg" ? 1 : scale })), "", toastSay);
+    await saveFile(name, async () => {
+      const url = await Plotly.toImage({ data: gd.data, layout: lay }, { format: fmt, width: w, height: h, scale: fmt === "svg" ? 1 : k * scale });
+      return fmt === "svg" && k !== 1 ? scaleSvg(url, k) : dataUrlToBlob(url);
+    }, "", toastSay);
   } catch { toastSay("画像を作れませんでした。"); }
+}
+// the saved size of a graph. "scale" (default): the graph is laid out as on screen (same proportions of text, lines and plot)
+// and the whole picture is enlarged or reduced to the set width / height; a missing side follows the on-screen proportions.
+// "relayout": the graph is laid out afresh at the set size, so text keeps its px size and only the plot area grows or shrinks.
+function exportGeometry(f, sw, sh) {
+  let W = f && Number.isFinite(f.expW) ? f.expW : NaN, H = f && Number.isFinite(f.expH) ? f.expH : NaN;
+  if (f?.expMode === "relayout") return { w: Math.round(W || sw), h: Math.round(H || sh), k: 1 };
+  if (!Number.isFinite(W) && !Number.isFinite(H)) return { w: Math.round(sw), h: Math.round(sh), k: 1 };
+  if (!Number.isFinite(H)) H = W * sh / sw;
+  if (!Number.isFinite(W)) W = H * sw / sh;
+  const k = W / sw; // layout width stays the on-screen width; the height follows the requested proportions
+  return { w: Math.round(sw), h: Math.round(H / k), k };
+}
+function scaleSvg(url, k) { // an SVG keeps its drawing and is given a k-times larger (or smaller) display size
+  const i = url.indexOf(","), head = url.slice(0, i), body = head.includes("base64") ? TD.decode(unb64(url.slice(i + 1))) : decodeURIComponent(url.slice(i + 1));
+  const svg = body.replace(/<svg\b[^>]*>/, tag => {
+    const w = +(tag.match(/\swidth="([\d.]+)"/)?.[1] || 0), h = +(tag.match(/\sheight="([\d.]+)"/)?.[1] || 0);
+    if (!w || !h) return tag;
+    let t = tag.replace(/\swidth="[\d.]+"/, ` width="${Math.round(w * k)}"`).replace(/\sheight="[\d.]+"/, ` height="${Math.round(h * k)}"`);
+    if (!/\sviewBox=/.test(t)) t = t.replace(/<svg\b/, `<svg viewBox="0 0 ${w} ${h}"`);
+    return t;
+  });
+  return new Blob([svg], { type: "image/svg+xml" });
 }
 document.addEventListener("click", e => {
   const b = e.target.closest(".imgsave");
@@ -1996,10 +2063,13 @@ async function restoreProject(P, say, { refit = true } = {}) {
     FIG_SIZE.forEach(k => { f[k] = numOr(o[k]); });
     f.fontSize = fontOf(f);
     f.order = Array.isArray(o.order) ? o.order.map(String) : [];
+    f.stack = Array.isArray(o.stack) ? o.stack.map(String) : [];
+    f.gap = numOr(o.gap);
     f.refLabel = typeof o.refLabel === "string" ? o.refLabel : "";
     if (!REF_STYLES.some(([v]) => v === f.refStyle)) f.refStyle = "all";
     if (!MODE_OPTS.some(([v]) => v === f.mode)) f.mode = "raw";
     if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
+    if (f.expMode !== "relayout") f.expMode = "scale";
     return f;
   };
   S.figs = figs.map((o, i) => ({ ...revive(o, i, figDefaults), samples: Array.isArray(o.samples) ? o.samples : null }));
@@ -2027,6 +2097,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
   S.trendFig.fontSize = fontOf(S.trendFig);
   S.trendFig.order = Array.isArray(tf.order) ? tf.order.map(String) : [];
   if (!LEGEND_POS.some(([v]) => v === S.trendFig.legendPos)) S.trendFig.legendPos = "right";
+  if (S.trendFig.expMode !== "relayout") S.trendFig.expMode = "scale";
   $("trendSet").dataset.sig = "";
   const g = P.gref || {};
   S.gref = { on: !!g.on, pos: numOr(g.pos), tol: Number.isFinite(+g.tol) && +g.tol > 0 ? +g.tol : 0.3, name: g.name || "", add: g.add !== false };
@@ -2070,457 +2141,229 @@ async function openJSON(box, key) { // a wrong key fails the GCM tag check and t
   return JSON.parse(TD.decode(bytes));
 }
 
-/* ---------- storage backends: the claude.ai artifact database, or Supabase on the standalone site ---------- */
-// both keep only what this page has already encrypted: a vault record (salt + encrypted check value) and encrypted projects
-const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: "timeout" }), ms))]);
-const CHUNK = 180000; // claude.ai documents are capped at 256 KiB, so ciphertext is split across documents
-function claudeBackend(db, uid) {
-  const vaultRef = () => db.doc(`data/users/${uid}/vault`), col = () => db.collection(`data/users/${uid}`);
-  return {
-    kind: "claude", needsLogin: false,
-    async getVault() { const s = await withTimeout(vaultRef().get(), 15000); return s.exists ? s.data() : null; },
-    async setVault(doc) { await withTimeout(vaultRef().set(doc), 20000); },
-    async list() {
-      const snap = await withTimeout(col().where("kind", "==", "project").get(), 15000);
-      return snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    },
-    async save(id, rec, old, progress) {
-      id = id || `p_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-      const meta = col().doc(id), chunks = meta.collection("c"), ver = Date.now().toString(36), n = Math.ceil(rec.ct.length / CHUNK);
-      // new chunks go under a new version tag; the project points at them only once all are written
-      for (let i = 0; i < n; i++) { progress?.(i + 1, n); await withTimeout(chunks.doc(`${ver}_${i}`).set({ d: rec.ct.slice(i * CHUNK, (i + 1) * CHUNK) }), 20000); }
-      await withTimeout(meta.set({ kind: "project", v: PROJ_V, savedAt: Date.now(), size: rec.ct.length, n, ver, iv: rec.iv, z: rec.z, head: rec.head }), 20000);
-      if (old?.ver) for (let i = 0; i < old.n; i++) await chunks.doc(`${old.ver}_${i}`).delete().catch(() => {});
-      return id;
-    },
-    async load(m, progress) {
-      const chunks = col().doc(m.id).collection("c");
-      let ct = "";
-      for (let i = 0; i < m.n; i++) {
-        progress?.(i + 1, m.n);
-        const s = await withTimeout(chunks.doc(`${m.ver}_${i}`).get(), 20000);
-        if (!s.exists) throw { code: "missing" };
-        ct += s.data().d;
-      }
-      return { iv: m.iv, z: m.z, ct };
-    },
-    async remove(m) {
-      const meta = col().doc(m.id);
-      await withTimeout(meta.delete(), 20000);
-      for (let i = 0; i < (m.n || 0); i++) await meta.collection("c").doc(`${m.ver}_${i}`).delete().catch(() => {});
-    },
-  };
+/* ---------- project files (.pint): the whole workspace as one file on the user's computer ---------- */
+// The site keeps nothing between visits: every visit starts empty, and work lives in project files the user saves and opens.
+// File layout: "PINTPRJ" · version (1) · flags (bit 0: password, bit 1: gzip) · [salt 16 B · PBKDF2 iterations u32] · iv 12 B · AES-256-GCM ciphertext.
+// Without a password the contents are encrypted with a key built into this app, so other programs see only random bytes
+// (anyone with this app can still open it); with a password the key comes from the password and the file cannot be opened without it.
+const PINT_MAGIC = "PINTPRJ", PINT_EXT = ".pint", PINT_VER = 1;
+const PROJ = { name: "", handle: null, pass: null, savedSig: null, savedAt: 0, dirty: false, busy: false, pending: null, timer: 0 };
+const projSay = (msg, warn = false) => { const el = $("projMsg"); el.textContent = msg; el.classList.toggle("warn", warn); };
+const fmtBytes = n => (n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+const defaultProjName = () => `${S.specs[0]?.name.replace(/\.[^.]+$/, "") || "解析"}${S.specs.length > 1 ? ` ほか ${S.specs.length - 1} 件` : ""}`;
+const isProjFile = f => /\.(pint|pij\.json)$/i.test(f.name);
+let appKeyP = null;
+const appKey = () => (appKeyP ||= crypto.subtle.digest("SHA-256", TE.encode("peak-integrator/project-file/v1"))
+  .then(h => crypto.subtle.importKey("raw", h, "AES-GCM", false, ["encrypt", "decrypt"])));
+const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+async function packProject(P, pass) {
+  let bytes = TE.encode(JSON.stringify(P)), flags = pass ? 1 : 0;
+  if (window.CompressionStream) { bytes = await streamBytes(bytes, new CompressionStream("gzip")); flags |= 2; }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, pass ? pass.key : await appKey(), bytes));
+  const head = new Uint8Array([...TE.encode(PINT_MAGIC), PINT_VER, flags, ...(pass ? [...pass.salt, ...u32(pass.iter)] : [])]);
+  return new Blob([head, iv, ct], { type: "application/octet-stream" });
 }
-// Supabase: row-level security (supabase/schema.sql) limits every row to its owner; rows hold ciphertext only
-function supabaseBackend(sb) {
-  const must = ({ data, error }) => { if (error) throw error; return data; };
-  return {
-    kind: "supabase", needsLogin: true,
-    async getVault() {
-      const r = must(await withTimeout(sb.from("vaults").select("salt, iter, check_box").maybeSingle(), 15000));
-      return r ? { v: 1, salt: r.salt, iter: r.iter, check: r.check_box } : null;
-    },
-    async setVault(doc) { must(await withTimeout(sb.from("vaults").insert({ salt: doc.salt, iter: doc.iter, check_box: doc.check }), 20000)); },
-    async list() {
-      const rows = must(await withTimeout(sb.from("projects").select("id, saved_at, size, iv, z, head").order("saved_at", { ascending: false }), 15000));
-      return rows.map(r => ({ id: r.id, savedAt: Date.parse(r.saved_at), size: r.size, iv: r.iv, z: r.z, head: r.head }));
-    },
-    async save(id, rec, old, progress) {
-      progress?.(1, 1);
-      const row = { size: rec.ct.length, iv: rec.iv, z: rec.z, head: rec.head, ct: rec.ct, saved_at: new Date().toISOString() };
-      if (id) { must(await withTimeout(sb.from("projects").update(row).eq("id", id), 60000)); return id; }
-      return must(await withTimeout(sb.from("projects").insert(row).select("id").single(), 60000)).id;
-    },
-    async load(m, progress) {
-      progress?.(1, 1);
-      return must(await withTimeout(sb.from("projects").select("iv, z, ct").eq("id", m.id).single(), 60000));
-    },
-    async remove(m) { must(await withTimeout(sb.from("projects").delete().eq("id", m.id), 20000)); },
-  };
+function readPint(buf) { // the parts of a .pint file, or null when it is not one
+  const b = new Uint8Array(buf);
+  if (b.length < 30 || TD.decode(b.subarray(0, 7)) !== PINT_MAGIC) return null;
+  const ver = b[7], flags = b[8];
+  let o = 9, salt = null, iter = 0;
+  if (flags & 1) { salt = b.slice(o, o + 16); o += 16; iter = ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0; o += 4; }
+  return { ver, flags, salt, iter, iv: b.slice(o, o + 12), ct: b.slice(o + 12) };
 }
-
-/* ---------- vault (account) state ---------- */
-const CLOUD = { tried: false, back: null, sb: null, authUser: null, recovery: false, vault: undefined, key: null, name: "", current: null, list: [], busy: false, confirm: null, lastActive: Date.now() };
-const CFG = window.PI_CONFIG || {};
-const cloudOK = () => !!CLOUD.back && (!CLOUD.back.needsLogin || !!CLOUD.authUser);
-function dbErr(e) {
-  const c = e?.code;
-  if (c === "invalid_argument" || c === "42501") return "保存する権限がないか、データが大きすぎます。" + (CLOUD.back?.kind === "claude" ? "共有レベルが「投稿者 (Contributor)」以上か確認してください。" : "");
-  if (c === "quota_exceeded") return "保存容量の上限に達しました。使わないプロジェクトを削除してください。";
-  if (c === "timeout") return "保存先から応答がありません。時間をおいてもう一度試してください。";
-  if (c === "revoked" || c === "not_granted") return "この画面では保存先に接続できなくなりました。ページを開き直してください。";
-  if (c === "PGRST301" || /JWT|session/i.test(e?.message || "")) return "ログインの有効期限が切れました。もう一度ログインしてください。";
-  return "保存先でエラーが起きました。もう一度試してください。" + (e?.message ? ` (${e.message})` : "");
+async function unpackPint(f, key) { // a wrong key fails the GCM tag check and throws
+  let bytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: f.iv }, key, f.ct));
+  if (f.flags & 2) bytes = await streamBytes(bytes, new DecompressionStream("gzip"));
+  return JSON.parse(TD.decode(bytes));
 }
-const say = id => (msg, warn = false) => { const el = $(id); el.textContent = msg; el.classList.toggle("warn", warn); };
-const sayVault = say("vaultMsg"), sayProj = say("projMsg"), sayFile = say("fileMsg"), sayAuth = say("authMsg");
-const fmtSize = n => (n > 1e6 ? `${(n * 0.75 / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n * 0.75 / 1e3))} KB`);
-const defaultProjName = () => `${S.specs[0]?.name.replace(/\.[^.]+$/, "") || "解析"}${S.specs.length > 1 ? ` ほか ${S.specs.length - 1} 件` : ""} (${fmtDate(new Date())})`;
-const touch = () => { CLOUD.lastActive = Date.now(); };
-
-async function handleAuth(event, session) {
-  const u = session?.user || null, changed = (u?.id || null) !== (CLOUD.authUser?.id || null);
-  CLOUD.authUser = u;
-  if (event === "PASSWORD_RECOVERY") CLOUD.recovery = true;
-  if (changed) { // another person (or nobody): forget everything that belonged to the previous one
-    Object.assign(CLOUD, { key: null, list: [], current: null, vault: undefined, confirm: null });
-    if (u) { try { CLOUD.vault = await CLOUD.back.getVault(); } catch { CLOUD.vault = undefined; } }
-  }
-  renderAcct(); renderProjectDialog();
+// "unsaved changes": the workspace compared with what was last saved or opened (the open tab and the measured columns do not count)
+const workSig = () => JSON.stringify(snapshotProject(), (k, v) => (k === "savedAt" || k === "view" || k === "activeId" ? undefined : k === "cols" ? v.length : v));
+function scheduleAutosave() { clearTimeout(PROJ.timer); PROJ.timer = setTimeout(updateDirty, 500); }
+const hasWork = () => S.specs.some(s => !s.sample); // the bundled sample alone is not the user's work
+function updateDirty() { PROJ.dirty = hasWork() && workSig() !== PROJ.savedSig; renderProjState(); }
+function renderProjState() {
+  const name = PROJ.name || (S.specs.length ? "無題のプロジェクト" : "");
+  $("projState").innerHTML = name ? `${esc(name)}${PROJ.dirty ? '<span class="unsaved">● 未保存の変更あり</span>' : PROJ.savedAt ? '<span class="saved">保存済み</span>' : ""}` : "";
+  $("projDot").className = "lockdot" + (PROJ.dirty ? " dirty" : PROJ.savedAt ? " open" : "");
+  document.title = name ? `${name}${PROJ.dirty ? " *" : ""} — Peak Integrator` : "Peak Integrator";
+  $("projSaveTop").disabled = !S.specs.length || PROJ.busy;
+  renderProjectDialog();
 }
-(async () => {
-  try {
-    if (CFG.supabaseUrl && CFG.supabaseKey && window.supabase?.createClient) {
-      const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, detectSessionInUrl: true } });
-      Object.assign(CLOUD, { sb, back: supabaseBackend(sb) });
-      // run outside the auth callback: supabase-js must not be called from inside it
-      sb.auth.onAuthStateChange((ev, s) => setTimeout(() => handleAuth(ev, s), 0));
-      await handleAuth("INITIAL", (await sb.auth.getSession()).data.session);
-    } else {
-      const [db, user] = await Promise.all([window.claude?.use?.("db"), window.claude?.use?.("user")]);
-      const uid = user ? await user.id() : null;
-      if (db && uid) { CLOUD.back = claudeBackend(db, uid); CLOUD.vault = await CLOUD.back.getVault(); }
-    }
-  } catch { /* vault stays undefined: the dialog says it could not be read */ }
-  CLOUD.tried = true;
-  renderAcct(); renderProjectDialog();
-})();
-
-function renderAcct() {
-  const ok = cloudOK();
-  $("acctDot").className = "lockdot" + (CLOUD.key ? " open" : ok && CLOUD.vault ? " locked" : "");
-  $("acctTxt").textContent = CLOUD.back?.needsLogin && !CLOUD.authUser ? "ログイン" : !ok ? "プロジェクト"
-    : CLOUD.vault === null ? "保存庫を作成" : CLOUD.key ? `${CLOUD.name || "保存庫"}・開いています` : CLOUD.vault ? "保存庫・ロック中" : "プロジェクト";
-}
-const confirmLabel = (act, id, normal, armed) => (CLOUD.confirm?.act === act && CLOUD.confirm?.id === id ? armed : normal);
 function renderProjectDialog() {
-  const ok = cloudOK(), sbMode = CLOUD.back?.kind === "supabase";
-  // login (standalone site only)
-  $("secAuth").hidden = !sbMode;
-  if (sbMode) {
-    const u = CLOUD.authUser;
-    $("authInfo").textContent = u ? `${u.email} でログインしています。` : "ログインすると、暗号化した解析をクラウドに保存できます。ログインパスワードと保存庫のパスワードは別のものです。";
-    $("authForm").hidden = !!u || CLOUD.recovery;
-    $("authIn").hidden = !u || !$("authNewPass").hidden;
-    $("auSignup").hidden = !CFG.allowSignup;
-    if (CLOUD.recovery && u) $("authNewPass").hidden = false;
-  }
-  let info;
-  if (!CLOUD.tried) info = "保存庫を確認しています…";
-  else if (sbMode && !CLOUD.authUser) info = "ログインすると保存庫を使えます。";
-  else if (!ok) info = location.protocol === "file:" || !window.claude ? "この版ではクラウド保存は使えません。下の暗号化ファイルを使ってください。"
-    : "この画面ではクラウド保存を使えません。claude.ai にログインし、このページの共有レベルが「投稿者 (Contributor)」以上のときに使えます。暗号化ファイルは使えます。";
-  else if (CLOUD.vault === undefined) info = "保存庫を読み込めませんでした。ページを開き直してください。";
-  else if (CLOUD.vault === null) info = "まだ保存庫がありません。表示名とパスワードを決めて作成してください。あなたのアカウント専用の領域に作られ、" + (sbMode ? "サーバーの管理者を含め他の人は中身を読めません。" : "このページの作成者を含め他の人は読めません。");
-  else if (!CLOUD.key) info = "保存庫はロックされています。パスワードを入れて開いてください。";
-  else info = `${CLOUD.name ? CLOUD.name + " さんの" : ""}保存庫を開いています。30 分操作がないと自動でロックします。`;
-  $("vaultInfo").textContent = info;
-  $("vaultCreate").hidden = !(ok && CLOUD.vault === null);
-  $("vaultUnlock").hidden = !(ok && CLOUD.vault && !CLOUD.key);
-  $("vaultOpen").hidden = !(ok && CLOUD.key);
-  $("secCloud").hidden = !(ok && CLOUD.key);
-  $("projRows").innerHTML = CLOUD.list.length ? CLOUD.list.map(p => `<tr class="${CLOUD.current?.id === p.id ? "ref" : ""}">
-      <td class="l name" title="${esc(p.files.join(", "))}">${esc(p.name)}</td><td>${p.files.length}</td><td>${fmtDate(new Date(p.savedAt))}</td><td>${fmtSize(p.size)}</td>
-      <td><div class="btns"><button type="button" data-popen="${esc(p.id)}" ${p.readable && !CLOUD.busy ? "" : "disabled"}>${confirmLabel("open", p.id, "開く", "今の作業と置き換えて開く")}</button>
-      <button type="button" class="danger" data-pdel="${esc(p.id)}" ${CLOUD.busy ? "disabled" : ""}>${confirmLabel("del", p.id, "削除", "本当に削除する")}</button></div></td></tr>`).join("")
-    : `<tr><td class="l muted-cell" colspan="5">保存した解析はまだありません。</td></tr>`;
-  ["projSave", "projSaveAs"].forEach(id => { $(id).disabled = CLOUD.busy || !S.specs.length; });
-  $("projSave").textContent = CLOUD.current ? "上書き保存" : "保存";
-  $("fileUseVaultBox").hidden = !CLOUD.key;
-  $("filePassBox").hidden = !!(CLOUD.key && $("fileUseVault").checked);
-  $("fileSave").disabled = CLOUD.busy || !S.specs.length || !canSave();
-  if (!canSave() && !$("fileMsg").textContent) sayFile("この画面ではファイルを保存できません。暗号化ファイルを開くことはできます。");
+  ["projSave", "projSaveAs"].forEach(id => { $(id).disabled = PROJ.busy || !S.specs.length || !canSave(); });
+  $("projSave").textContent = PROJ.handle ? "上書き保存" : "保存";
+  const on = $("projPassOn").checked;
+  $("projPassBox").hidden = !on || !!PROJ.pass;
+  $("projPassNote").textContent = on
+    ? PROJ.pass ? "このプロジェクトはパスワードで保護されています。上書き保存でも同じパスワードを使います。" : "パスワードを忘れると、このファイルは誰にも開けません。"
+    : "パスワードなし: Peak Integrator ならだれでも開けます (ほかのソフトでは中身を読めません)。";
+  if (!canSave() && !$("projMsg").textContent) projSay("この画面ではファイルを保存できません。プロジェクトを開くことはできます。");
 }
 function openProjectDialog() {
   $("projDlg").hidden = false;
-  if (!$("projName").value) $("projName").value = CLOUD.current?.name || defaultProjName();
+  if (!$("projName").value) $("projName").value = PROJ.name || defaultProjName();
   renderProjectDialog();
-  if (CLOUD.key) refreshList();
-  const first = [["authForm", "auEmail"], ["vaultCreate", "vcName"], ["vaultUnlock", "vuPass"]].find(([f]) => !$(f).hidden && !$(f).closest("[hidden]"));
-  $(first ? first[1] : "projClose").focus();
+  $(PROJ.pending ? "projUnlockPass" : "projClose").focus();
 }
-function lockVault() {
-  CLOUD.key = null; CLOUD.list = []; CLOUD.confirm = null;
-  renderAcct(); renderProjectDialog();
-}
-async function refreshList() {
+const canPickOpen = () => typeof window.showOpenFilePicker === "function" && !window.claude && window.isSecureContext;
+const PINT_TYPES = [{ description: "Peak Integrator プロジェクト", accept: { "application/x-peak-integrator": [PINT_EXT] } }];
+// save: "overwrite" writes back into the file this project came from (when the browser allows it), otherwise asks where to save
+async function saveProject(asNew) {
+  if (PROJ.busy || !S.specs.length) return;
+  if (S.fitting) { projSay("フィットが終わってから保存してください。", true); toastSay("フィットが終わってから保存してください。"); return; }
+  const wantPass = $("projPassOn").checked, pass = $("projPass").value;
+  if (wantPass && !PROJ.pass && pass.length < 8) { openProjectDialog(); projSay("パスワードを 8 文字以上で入れてください。", true); $("projPass").focus(); return; }
+  if (!wantPass) PROJ.pass = null;
+  const name = ($("projName").value.trim() || PROJ.name || defaultProjName()).replace(/\.pint$/i, "");
+  const fname = name.replace(/[\\/:*?"<>|]+/g, "_") + PINT_EXT;
+  let handle = asNew ? null : PROJ.handle;
+  PROJ.busy = true; renderProjState();
   try {
-    const rows = [];
-    for (const m of await CLOUD.back.list()) {
-      let head = null;
-      try { head = await openJSON(m.head, CLOUD.key); } catch { /* saved under another password */ }
-      rows.push({ ...m, name: head?.name ?? "(このパスワードでは読めません)", files: head?.files || [], readable: !!head });
+    if (!handle && canPickFolder()) { // the dialog must open while the click still counts as the user's gesture
+      try { handle = await window.showSaveFilePicker({ suggestedName: fname, id: "peak-integrator-project", startIn: "documents", types: PINT_TYPES }); }
+      catch (e) { if (e?.name === "AbortError") { projSay("保存をキャンセルしました。"); return; } handle = null; }
     }
-    CLOUD.list = rows.sort((a, b) => b.savedAt - a.savedAt);
-  } catch (e) { sayProj(dbErr(e), true); }
-  renderProjectDialog();
+    if (wantPass && !PROJ.pass) {
+      projSay("パスワードから鍵を作っています…");
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      PROJ.pass = { key: await deriveKey(pass, salt, KDF_ITER), salt, iter: KDF_ITER };
+      $("projPass").value = "";
+    }
+    projSay("保存しています…");
+    const sig = workSig(), blob = await packProject(snapshotProject(), PROJ.pass);
+    let saved;
+    if (handle) {
+      const w = await handle.createWritable(); await w.write(blob); await w.close();
+      PROJ.handle = handle; saved = handle.name;
+    } else { // browsers without the save dialog: an ordinary download
+      if (!(await saveFile(fname, blob, "", () => {}))) throw new Error("download");
+      saved = fname;
+    }
+    Object.assign(PROJ, { name: saved.replace(/\.pint$/i, ""), savedSig: sig, savedAt: Date.now() });
+    $("projName").value = PROJ.name;
+    const msg = `「${saved}」に保存しました (${fmtBytes(blob.size)}${PROJ.pass ? "・パスワード保護" : ""})。`;
+    projSay(msg); if ($("projDlg").hidden) toastSay(msg);
+  } catch { projSay("保存できませんでした。保存先を変えてもう一度試してください。", true); toastSay("保存できませんでした。"); }
+  finally { PROJ.busy = false; updateDirty(); }
 }
-async function cloudSave(asNew) {
-  if (CLOUD.busy || !CLOUD.key) return;
-  CLOUD.busy = true; renderProjectDialog();
-  try {
-    const name = $("projName").value.trim() || defaultProjName();
-    sayProj("暗号化しています…");
-    const box = await sealJSON(snapshotProject(), CLOUD.key);
-    const head = await sealJSON({ name, files: S.specs.map(s => s.name) }, CLOUD.key);
-    const keepId = !asNew && CLOUD.current?.id;
-    const id = await CLOUD.back.save(keepId || null, { ...box, head }, CLOUD.list.find(p => p.id === keepId), (i, n) => sayProj(`保存しています… ${i} / ${n}`));
-    CLOUD.current = { id, name }; $("projName").value = name;
-    sayProj(`「${name}」を暗号化して保存しました (${fmtSize(box.ct.length)})。`);
-    await refreshList();
-  } catch (e) { sayProj(dbErr(e), true); }
-  CLOUD.busy = false; renderProjectDialog();
+async function pickProject() {
+  if (!canPickOpen()) { $("projFileIn").click(); return; }
+  let h;
+  try { [h] = await window.showOpenFilePicker({ id: "peak-integrator-project", types: PINT_TYPES }); }
+  catch (e) { if (e?.name !== "AbortError") $("projFileIn").click(); return; }
+  await openProjectFile(await h.getFile(), h);
 }
-async function cloudLoad(id) {
-  const m = CLOUD.list.find(p => p.id === id);
-  if (!m || CLOUD.busy) return;
-  CLOUD.busy = true; renderProjectDialog();
-  try {
-    const box = await CLOUD.back.load(m, (i, n) => sayProj(`読み込んでいます… ${i} / ${n}`));
-    const P = await openJSON(box, CLOUD.key);
-    await restoreProject(P, sayProj);
-    CLOUD.current = { id, name: m.name }; $("projName").value = m.name;
-    sayProj(`「${m.name}」を開きました。`);
-  } catch (e) { sayProj(e?.code === "missing" ? "このプロジェクトのデータの一部が見つかりません。" : e?.code || e?.message ? dbErr(e) : "プロジェクトを開けませんでした。", true); }
-  CLOUD.busy = false; renderProjectDialog();
-}
-async function cloudDelete(id) {
-  const m = CLOUD.list.find(p => p.id === id);
-  if (!m || CLOUD.busy) return;
-  CLOUD.busy = true; renderProjectDialog();
-  try {
-    await CLOUD.back.remove(m);
-    if (CLOUD.current?.id === id) CLOUD.current = null;
-    sayProj(`「${m.name}」を削除しました。`);
-    await refreshList();
-  } catch (e) { sayProj(dbErr(e), true); }
-  CLOUD.busy = false; renderProjectDialog();
-}
-
-/* ---------- login (standalone site, Supabase Auth) ---------- */
-const backTo = () => location.origin + location.pathname;
-$("authForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const email = $("auEmail").value.trim(), password = $("auPass").value;
-  if (!email || !password) { sayAuth("メールアドレスとパスワードを入れてください。", true); return; }
-  sayAuth("ログインしています…");
-  const { error } = await CLOUD.sb.auth.signInWithPassword({ email, password });
-  $("auPass").value = "";
-  sayAuth(error ? (/confirm/i.test(error.message) ? "メールアドレスの確認がまだです。届いたメールのリンクを開いてください。" : "メールアドレスかパスワードが違います。") : "", !!error);
-});
-$("auSignup").addEventListener("click", async () => {
-  const email = $("auEmail").value.trim(), password = $("auPass").value;
-  if (!email || password.length < 8) { sayAuth("メールアドレスと 8 文字以上のパスワードを入れてから押してください。", true); return; }
-  const { error } = await CLOUD.sb.auth.signUp({ email, password, options: { emailRedirectTo: backTo() } });
-  $("auPass").value = "";
-  sayAuth(error ? `登録できませんでした (${error.message})` : "確認メールを送りました。メールのリンクを開くと登録が完了します。", !!error);
-});
-$("auForgot").addEventListener("click", async () => {
-  const email = $("auEmail").value.trim();
-  if (!email) { sayAuth("メールアドレスを入れてから押してください。", true); return; }
-  const { error } = await CLOUD.sb.auth.resetPasswordForEmail(email, { redirectTo: backTo() });
-  sayAuth(error ? `送れませんでした (${error.message})` : "ログインパスワードを再設定するメールを送りました (登録されているアドレスの場合)。", !!error);
-});
-$("auChange").addEventListener("click", () => { $("authNewPass").hidden = false; $("authIn").hidden = true; $("auNew").focus(); });
-$("auNewCancel").addEventListener("click", () => { $("authNewPass").hidden = true; CLOUD.recovery = false; renderProjectDialog(); });
-$("authNewPass").addEventListener("submit", async e => {
-  e.preventDefault();
-  const password = $("auNew").value;
-  if (password.length < 8) { sayAuth("8 文字以上にしてください。", true); return; }
-  const { error } = await CLOUD.sb.auth.updateUser({ password });
-  $("auNew").value = "";
-  if (!error) { $("authNewPass").hidden = true; CLOUD.recovery = false; }
-  sayAuth(error ? `変更できませんでした (${error.message})` : "ログインパスワードを変更しました。保存庫のパスワードは変わりません。", !!error);
-  renderProjectDialog();
-});
-$("auOut").addEventListener("click", async () => { await CLOUD.sb.auth.signOut(); sayAuth("ログアウトしました。"); });
-
-/* ---------- encrypted project files ---------- */
-let pendingFile = null;
-async function fileSave() {
-  if (CLOUD.busy) return;
-  const useVault = !!(CLOUD.key && $("fileUseVault").checked);
-  const pass = $("filePass").value;
-  if (!useVault && pass.length < 8) { sayFile("ファイルのパスワードを 8 文字以上で入れてください。", true); return; }
-  CLOUD.busy = true; renderProjectDialog();
-  try {
-    const name = ($("projName").value.trim() || defaultProjName()).replace(/[\\/:*?"<>|]+/g, "_");
-    await saveFile(`${name}.pij.json`, async () => { // encrypted only after the save location is chosen
-      sayFile("暗号化しています…");
-      let key, salt, iter;
-      if (useVault) { key = CLOUD.key; salt = CLOUD.vault.salt; iter = CLOUD.vault.iter; }
-      else { const s = crypto.getRandomValues(new Uint8Array(16)); key = await deriveKey(pass, s, KDF_ITER); salt = b64(s); iter = KDF_ITER; }
-      const box = await sealJSON(snapshotProject(), key);
-      return JSON.stringify({ format: "peak-integrator-project", v: PROJ_V, enc: { alg: "AES-256-GCM", kdf: "PBKDF2-SHA256", iter, salt, iv: box.iv, z: box.z }, data: box.ct });
-    }, "パスワードがないと開けません。", sayFile);
-    $("filePass").value = "";
-  } catch { sayFile("暗号化ファイルを作れませんでした。", true); }
-  CLOUD.busy = false; renderProjectDialog();
-}
-async function fileOpenWith(key) {
-  const f = pendingFile;
-  const P = await openJSON({ iv: f.enc.iv, z: f.enc.z, ct: f.data }, key);
-  pendingFile = null; $("fileUnlock").hidden = true;
-  await restoreProject(P, sayFile);
-  CLOUD.current = null;
-  sayFile("暗号化ファイルを開きました。");
-}
-async function filePicked(file) {
-  try {
-    const f = JSON.parse(await file.text());
-    if (f?.format !== "peak-integrator-project" || !f.enc?.salt || !f.data) throw 0;
-    pendingFile = f;
-  } catch { sayFile("Peak Integrator の暗号化ファイルではありません。", true); return; }
-  if (CLOUD.key && pendingFile.enc.salt === CLOUD.vault?.salt) { // saved with this vault's password: no need to ask again
-    try { await fileOpenWith(CLOUD.key); return; } catch { /* fall through and ask */ }
+async function openProjectFile(file, handle = null) {
+  if (PROJ.busy) return;
+  if (S.specs.length && PROJ.dirty && !window.confirm("保存していない変更があります。プロジェクトを開くと、今の作業は置き換わります。\n続けますか？ (残したいときは「キャンセル」して先に保存するか、新しい画面で開いてください)")) return;
+  let buf;
+  try { buf = await file.arrayBuffer(); } catch { projSay("ファイルを読めませんでした。", true); return; }
+  const f = readPint(buf);
+  if (!f) { // earlier versions saved password-protected .pij.json files
+    let old = null;
+    try { old = JSON.parse(TD.decode(buf)); } catch { /* not JSON */ }
+    if (old?.format === "peak-integrator-project" && old.enc?.salt && old.data) { askPassword({ old, file }); return; }
+    const m = `「${file.name}」は Peak Integrator のプロジェクトファイルではありません。`;
+    projSay(m, true); toastSay(m); return;
   }
-  $("fileUnlockLabel").textContent = `「${file.name}」のパスワード`;
-  $("fileUnlock").hidden = false; $("fuPass").value = ""; $("fuPass").focus();
-  sayFile("開くと、今の作業と置き換わります。", false);
+  if (f.ver > PINT_VER) { const m = "新しい版の Peak Integrator で保存されたファイルです。ページを再読み込みしてから開いてください。"; projSay(m, true); toastSay(m); return; }
+  if (f.flags & 1) { askPassword({ f, file, handle }); return; }
+  try { await finishOpen(await unpackPint(f, await appKey()), file, handle, null); }
+  catch { const m = "ファイルが壊れているため開けませんでした。"; projSay(m, true); toastSay(m); }
 }
-
-$("acctBtn").addEventListener("click", openProjectDialog);
+function askPassword(pending) {
+  PROJ.pending = pending;
+  $("projUnlockLabel").textContent = `「${pending.file.name}」のパスワード`;
+  $("projUnlock").hidden = false; $("projUnlockPass").value = "";
+  projSay("このプロジェクトはパスワードで保護されています。");
+  openProjectDialog();
+}
+async function finishOpen(P, file, handle, pass) {
+  PROJ.busy = true;
+  try { await restoreProject(P, projSay); }
+  finally { PROJ.busy = false; }
+  Object.assign(PROJ, { name: file.name.replace(/\.(pint|pij\.json|json)$/i, ""), handle: /\.pint$/i.test(file.name) ? handle : null, pass, savedAt: Date.now(), pending: null });
+  $("projPassOn").checked = !!pass; $("projName").value = PROJ.name; $("projUnlock").hidden = true;
+  PROJ.savedSig = workSig(); updateDirty();
+  const m = `「${file.name}」を開きました。`;
+  projSay(m); toastSay(m);
+}
+$("projUnlock").addEventListener("submit", async e => {
+  e.preventDefault();
+  const p = PROJ.pending;
+  if (!p || PROJ.busy) return;
+  projSay("確認しています…");
+  try {
+    const pw = $("projUnlockPass").value;
+    if (p.old) {
+      const key = await deriveKey(pw, unb64(p.old.enc.salt), p.old.enc.iter);
+      await finishOpen(await openJSON({ iv: p.old.enc.iv, z: p.old.enc.z, ct: p.old.data }, key), p.file, null, null);
+    } else {
+      const key = await deriveKey(pw, p.f.salt, p.f.iter);
+      await finishOpen(await unpackPint(p.f, key), p.file, p.handle, { key, salt: p.f.salt, iter: p.f.iter });
+    }
+  } catch { projSay("パスワードが違うか、ファイルが壊れています。", true); }
+  $("projUnlockPass").value = "";
+});
+$("projUnlockCancel").addEventListener("click", () => { PROJ.pending = null; $("projUnlock").hidden = true; projSay(""); });
+$("projBtn").addEventListener("click", openProjectDialog);
+$("projSaveTop").addEventListener("click", () => saveProject(false));
+$("projSave").addEventListener("click", () => saveProject(false));
+$("projSaveAs").addEventListener("click", () => saveProject(true));
+$("projOpen").addEventListener("click", pickProject);
+$("projNew").addEventListener("click", () => window.open(location.href.split("#")[0], "_blank", "noopener"));
+$("projFileIn").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) openProjectFile(f); });
+$("projPassOn").addEventListener("change", () => { if (!$("projPassOn").checked) PROJ.pass = null; renderProjectDialog(); scheduleAutosave(); });
+$("projName").addEventListener("change", () => { if (!PROJ.handle) PROJ.name = $("projName").value.trim(); renderProjState(); });
 $("projClose").addEventListener("click", () => { $("projDlg").hidden = true; });
 $("projDlg").addEventListener("click", e => { if (e.target === $("projDlg")) $("projDlg").hidden = true; });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("projDlg").hidden) $("projDlg").hidden = true; });
-$("vaultCreate").addEventListener("submit", async e => {
-  e.preventDefault();
-  const name = $("vcName").value.trim(), p1 = $("vcPass").value, p2 = $("vcPass2").value;
-  if (p1.length < 8) { sayVault("パスワードは 8 文字以上にしてください。", true); return; }
-  if (p1 !== p2) { sayVault("確認用のパスワードが一致しません。", true); return; }
-  if (CLOUD.busy) return;
-  CLOUD.busy = true; sayVault("保存庫を作成しています…");
-  try {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const key = await deriveKey(p1, salt, KDF_ITER);
-    const doc = { v: 1, kdf: "PBKDF2-SHA256", iter: KDF_ITER, salt: b64(salt), check: await sealJSON({ ok: PROJ_APP, name }, key), created: new Date().toISOString() };
-    await CLOUD.back.setVault(doc);
-    Object.assign(CLOUD, { vault: doc, key, name }); touch();
-    $("vcPass").value = $("vcPass2").value = "";
-    sayVault("保存庫を作成しました。パスワードは復元できないので、忘れないよう管理してください。");
-    CLOUD.list = [];
-  } catch (err) { sayVault(dbErr(err), true); }
-  CLOUD.busy = false; renderAcct(); renderProjectDialog();
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("projDlg").hidden) $("projDlg").hidden = true;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); saveProject(false); } // Ctrl+S
 });
-$("vaultUnlock").addEventListener("submit", async e => {
-  e.preventDefault();
-  if (CLOUD.busy) return;
-  CLOUD.busy = true; sayVault("確認しています…");
-  try {
-    const v = CLOUD.vault, key = await deriveKey($("vuPass").value, unb64(v.salt), v.iter);
-    const c = await openJSON(v.check, key);
-    if (c.ok !== PROJ_APP) throw 0;
-    Object.assign(CLOUD, { key, name: c.name || "" }); touch();
-    $("vuPass").value = ""; sayVault("");
-    CLOUD.busy = false; renderAcct(); renderProjectDialog();
-    await refreshList();
-  } catch { sayVault("パスワードが違います。", true); CLOUD.busy = false; renderProjectDialog(); }
+// leaving with unsaved work: the browser asks before closing the tab
+window.addEventListener("beforeunload", e => {
+  clearTimeout(PROJ.timer);
+  if (hasWork() && workSig() !== PROJ.savedSig) { e.preventDefault(); e.returnValue = ""; }
 });
-$("vaultLock").addEventListener("click", () => { lockVault(); sayVault("保存庫をロックしました。"); });
-$("projSave").addEventListener("click", () => cloudSave(false));
-$("projSaveAs").addEventListener("click", () => cloudSave(true));
-$("projRows").addEventListener("click", e => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  const act = b.dataset.popen ? "open" : b.dataset.pdel ? "del" : null, id = b.dataset.popen || b.dataset.pdel;
-  if (!act) return;
-  // two presses: the first arms the button, the second acts
-  if (CLOUD.confirm?.act === act && CLOUD.confirm?.id === id) { CLOUD.confirm = null; act === "open" ? cloudLoad(id) : cloudDelete(id); return; }
-  CLOUD.confirm = { act, id }; renderProjectDialog();
-  setTimeout(() => { if (CLOUD.confirm?.act === act && CLOUD.confirm?.id === id) { CLOUD.confirm = null; renderProjectDialog(); } }, 5000);
-});
-$("fileUseVault").addEventListener("change", renderProjectDialog);
-$("fileSave").addEventListener("click", fileSave);
-$("fileOpen").addEventListener("click", () => $("projFileIn").click());
-$("projFileIn").addEventListener("change", e => { const f = e.target.files[0]; if (f) filePicked(f); e.target.value = ""; });
-$("fileUnlock").addEventListener("submit", async e => {
-  e.preventDefault();
-  if (!pendingFile || CLOUD.busy) return;
-  CLOUD.busy = true; sayFile("確認しています…");
-  try { await fileOpenWith(await deriveKey($("fuPass").value, unb64(pendingFile.enc.salt), pendingFile.enc.iter)); }
-  catch { sayFile("パスワードが違うか、ファイルが壊れています。", true); }
-  $("fuPass").value = ""; CLOUD.busy = false; renderProjectDialog();
-});
-$("fuCancel").addEventListener("click", () => { pendingFile = null; $("fileUnlock").hidden = true; sayFile(""); });
-["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, touch, { passive: true }));
-setInterval(() => { // auto-lock: forget the key after 30 idle minutes
-  if (CLOUD.key && Date.now() - CLOUD.lastActive > 30 * 60 * 1000) { lockVault(); $("undoBtn").hidden = true; showToast("30 分操作がなかったため、保存庫をロックしました。"); }
-}, 60000);
 
-/* ---------- auto-save in this browser (IndexedDB) ---------- */
-// the whole workspace (files, settings, peaks, fits, figures) is kept so a reload or an app update picks up where the user left off.
-// It is encrypted with an AES key generated here as non-extractable: the key itself can never be read out, only used by this page.
-var AUTO = { on: true, ready: false, dbp: null, key: null, timer: 0, savedAt: 0, busy: false };
-const AUTO_PREF = "peak-integrator-autosave";
-function idbOpen() {
-  return new Promise((res, rej) => {
-    const r = indexedDB.open("peak-integrator", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("kv");
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
-}
-async function idbDo(mode, fn) {
-  const db = await AUTO.dbp;
-  return new Promise((res, rej) => { const req = fn(db.transaction("kv", mode).objectStore("kv")); req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
-}
-const idbGet = k => idbDo("readonly", s => s.get(k)), idbPut = (k, v) => idbDo("readwrite", s => s.put(v, k)), idbDel = k => idbDo("readwrite", s => s.delete(k));
-async function deviceKey() {
-  let k = await idbGet("devkey");
-  if (!k) { k = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); await idbPut("devkey", k); }
-  return k;
-}
-function renderAutoTxt() {
-  const el = $("autoTxt");
-  if (!el) return;
-  el.textContent = !AUTO.on ? "自動保存: オフ" : !AUTO.key ? "" : AUTO.savedAt ? `自動保存済み ${fmtDate(new Date(AUTO.savedAt)).slice(11)}` : "";
-  $("autoOn").checked = AUTO.on;
-}
-function scheduleAutosave() {
-  if (!AUTO?.ready || !AUTO.on || !AUTO.key) return;
-  clearTimeout(AUTO.timer);
-  AUTO.timer = setTimeout(doAutosave, 1500);
-}
-async function doAutosave() {
-  if (!AUTO.on || !AUTO.key) return;
-  if (S.fitting || AUTO.busy) { scheduleAutosave(); return; } // never save a half-finished fit
-  AUTO.busy = true;
+// work that earlier versions auto-saved in this browser (IndexedDB) is offered once, so nothing is lost by the switch to project files
+const OLD = { db: null, rec: null };
+function idbReq(req) { return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); }); }
+async function checkOldAutosave() {
   try {
-    await idbPut("workspace", { v: 1, savedAt: Date.now(), box: await sealJSON(snapshotProject(), AUTO.key) });
-    AUTO.savedAt = Date.now();
-  } catch { $("autoTxt").textContent = "自動保存できませんでした"; }
-  AUTO.busy = false;
-  renderAutoTxt();
-}
-async function restoreAutosave() { // true when a saved workspace was brought back
-  try { AUTO.on = localStorage.getItem(AUTO_PREF) !== "off"; } catch { AUTO.on = true; }
-  try {
-    AUTO.dbp = idbOpen();
-    AUTO.key = await deviceKey();
-    const rec = AUTO.on ? await idbGet("workspace") : null;
-    if (!rec?.box) return false;
-    const P = await openJSON(rec.box, AUTO.key);
-    if (!P?.specs?.length) return false;
-    const dropped = await restoreProject(P, null, { refit: false });
-    AUTO.savedAt = rec.savedAt;
+    if (!window.indexedDB?.databases) return;
+    if (!(await indexedDB.databases()).some(d => d.name === "peak-integrator")) return;
+    const db = await idbReq(indexedDB.open("peak-integrator", 1));
+    if (!db.objectStoreNames.contains("kv")) { db.close(); return; }
+    const rec = await idbReq(db.transaction("kv").objectStore("kv").get("workspace"));
+    if (!rec?.box) { db.close(); return; }
+    Object.assign(OLD, { db, rec });
+    $("secOld").hidden = false;
     $("undoBtn").hidden = true;
-    showToast(`前回の作業を復元しました (${fmtDate(new Date(rec.savedAt))} の状態)。` +
-      (dropped ? ` アプリの更新でフィットの計算が変わったため、${dropped} 件のフィット結果は消しました。もう一度フィットしてください。` : ""));
-    return true;
-  } catch { return false; } // storage blocked (private window, preview, …): the app works without it
-  finally { AUTO.ready = true; renderAutoTxt(); }
+    showToast(`以前の版が自動保存した作業 (${fmtDate(new Date(rec.savedAt))}) がこのブラウザに残っています。「プロジェクト」から復元できます。`);
+  } catch { /* storage blocked: nothing to offer */ }
 }
-$("autoOn").addEventListener("change", async () => {
-  AUTO.on = $("autoOn").checked;
-  try { localStorage.setItem(AUTO_PREF, AUTO.on ? "on" : "off"); } catch { /* preference just won't persist */ }
-  if (AUTO.on) { await doAutosave(); say("autoMsg")("自動保存をオンにしました。今の作業を保存しました。"); }
-  else { try { await idbDel("workspace"); } catch {} AUTO.savedAt = 0; say("autoMsg")("自動保存をオフにし、このブラウザに保存していた作業を消去しました。"); }
-  renderAutoTxt();
+$("oldRestore").addEventListener("click", async () => {
+  if (!OLD.rec || PROJ.busy) return;
+  try {
+    const key = await idbReq(OLD.db.transaction("kv").objectStore("kv").get("devkey"));
+    const P = await openJSON(OLD.rec.box, key);
+    PROJ.busy = true;
+    try { await restoreProject(P, projSay); } finally { PROJ.busy = false; }
+    Object.assign(PROJ, { name: "", handle: null, pass: null, savedSig: null, savedAt: 0 });
+    $("projName").value = defaultProjName(); updateDirty();
+    projSay("以前の作業を復元しました。「名前を付けて保存」でプロジェクトファイルにしてください。保存できたら「消去する」でブラウザの中のデータを消せます。");
+  } catch { projSay("以前の作業を復元できませんでした。", true); }
 });
-$("autoClear").addEventListener("click", async () => {
-  try { await idbDel("workspace"); } catch {}
-  AUTO.savedAt = 0; clearTimeout(AUTO.timer);
-  say("autoMsg")(AUTO.on ? "このブラウザに保存していた作業を消去しました。画面の作業は残っています (次に操作すると、また自動保存されます)。" : "このブラウザに保存していた作業を消去しました。");
-  renderAutoTxt();
+$("oldDelete").addEventListener("click", async () => {
+  if (!window.confirm("このブラウザに残っている以前の自動保存データを消去します。元に戻せません。よろしいですか？")) return;
+  try { OLD.db?.close(); } catch {}
+  try { await idbReq(indexedDB.deleteDatabase("peak-integrator")); } catch {}
+  Object.assign(OLD, { db: null, rec: null });
+  $("secOld").hidden = true;
+  projSay("以前の自動保存データを消去しました。");
 });
 
 /* ---------- wiring ---------- */
@@ -2704,7 +2547,7 @@ const reportFileName = ext => `peak_report_${fmtDate(new Date()).replace(/[: ]/g
 // (the dialog remembers the last folder). It must open while the click still counts as the user's gesture, so it opens
 // first and the file is produced afterwards: `data` may be the contents, or a function that makes them.
 const SAVE_TYPES = { png: ["image/png", "PNG 画像"], svg: ["image/svg+xml", "SVG 画像"], jpg: ["image/jpeg", "JPEG 画像"],
-  html: ["text/html", "HTML ファイル"], md: ["text/markdown", "Markdown ファイル"], json: ["application/json", "暗号化プロジェクト"] };
+  html: ["text/html", "HTML ファイル"], md: ["text/markdown", "Markdown ファイル"], pint: ["application/x-peak-integrator", "Peak Integrator プロジェクト"] };
 const canPickFolder = () => typeof window.showSaveFilePicker === "function" && !window.claude && window.isSecureContext;
 async function saveFile(filename, data, note, say = repStatus) {
   const make = async () => (typeof data === "function" ? await data() : data);
@@ -2779,14 +2622,18 @@ window.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth -
 window.addEventListener("dragover", e => e.preventDefault());
 window.addEventListener("drop", async e => {
   e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
-  if (e.dataTransfer.files.length) await readFiles([...e.dataTransfer.files]);
+  const files = [...e.dataTransfer.files], proj = files.find(isProjFile), data = files.filter(f => !isProjFile(f));
+  if (proj) { await openProjectFile(proj); return; } // a project file replaces the workspace; data files are added to it
+  if (data.length) await readFiles(data);
 });
 const rerenderTheme = () => S.specs.length && render();
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerenderTheme);
 new MutationObserver(rerenderTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 async function boot() {
-  if (await restoreAutosave()) return; // the previous session's work takes priority over the sample
+  // every visit starts afresh: work comes back only from project files the user opens
+  checkOldAutosave();
+  renderProjState();
   // builds without a bundled sample (the standalone site) start on the empty "add a file" screen
   if (SAMPLE_TEXT.startsWith("__")) { render(); return; }
   const [sp] = loadFiles([{ name: SAMPLE_NAME, text: SAMPLE_TEXT }], { sample: true });

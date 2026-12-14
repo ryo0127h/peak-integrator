@@ -3,15 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Peak Integrator</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js" integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.97.0/dist/umd/supabase.js" integrity="sha384-qRSFs/sWgpA39YnhiB3MWWl2wAbW1gSt+ZcLg2rvFNCDCTMuAi3c9aTIt6MvXhDA" crossorigin="anonymous"></script>
-<script src="config.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -20,9 +18,10 @@
       <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M1 22 C6 22 7 21 9 14 C10.5 8 11.5 3 13 3 C14.5 3 15.5 8 17 14 C19 21 20 22 25 22" style="fill:none;stroke:var(--accent);stroke-width:2"/><path d="M9 22 L9 14 C10.5 8 11.5 3 13 3 C14.5 3 15.5 8 17 14 L17 22 Z" style="fill:var(--accent);opacity:.25"/></svg>
       Peak Integrator
     </div>
-    <div class="count"><span id="count"></span> <span id="autoTxt" class="autotxt"></span></div>
+    <div class="count"><span id="projState" class="projstate"></span> <span id="count"></span></div>
     <div class="hdr-actions">
-      <button id="acctBtn" type="button" class="acct"><span class="lockdot" id="acctDot" aria-hidden="true"></span><span id="acctTxt">プロジェクト</span></button>
+      <button id="projSaveTop" type="button" title="プロジェクトをこのパソコンに保存 (Ctrl+S)">保存</button>
+      <button id="projBtn" type="button" class="acct"><span class="lockdot" id="projDot" aria-hidden="true"></span>プロジェクト</button>
       <button id="openBtn" type="button">ファイルを追加 (.ras / .csv / .txt)</button>
       <input id="fileIn" type="file" accept=".ras,.csv,.txt,.dat,.asc,.xy,.tsv" multiple hidden>
     </div>
@@ -315,87 +314,45 @@
 <div class="dlg-back" id="projDlg" role="dialog" aria-modal="true" aria-labelledby="projTitle" hidden>
   <div class="dlg">
     <div class="dlg-head">
-      <h2 id="projTitle">プロジェクトと保存庫</h2>
+      <h2 id="projTitle">プロジェクト</h2>
       <button id="projClose" type="button">閉じる</button>
     </div>
-    <p class="dlg-note">保存するデータは、このブラウザの中で暗号化 (AES-256-GCM) してから保存します。パスワードと鍵はブラウザの外に出ないため、保存先には暗号化されたデータしか残りません。パスワードを忘れると復元できません。</p>
+    <p class="dlg-note">読み込んだデータ・設定・ピーク・フィット結果・グラフ・差スペクトルを、まとめて 1 つのプロジェクトファイル (.pint) としてこのパソコンに保存します。クラウドには何も送りません。このサイトは開くたびに空の状態から始まります。続きはプロジェクトファイルを開いて再開してください。プロジェクトはいくつでも作れ、ブラウザのタブ (画面) ごとに別のプロジェクトを開いて並行して解析できます。</p>
 
-    <section class="dlg-sec" id="secAuth" hidden>
-      <h3>ログイン</h3>
-      <p class="hint" id="authInfo"></p>
-      <form id="authForm" class="dlg-form" novalidate>
-        <label class="f">メールアドレス<input id="auEmail" type="email" autocomplete="username"></label>
-        <label class="f">ログインパスワード<input id="auPass" type="password" autocomplete="current-password"></label>
-        <div class="btns">
-          <button type="submit" class="primary">ログイン</button>
-          <button type="button" id="auSignup" hidden>このメールアドレスで新規登録</button>
-          <button type="button" id="auForgot" class="link">ログインパスワードを忘れた</button>
-        </div>
-      </form>
-      <form id="authNewPass" class="dlg-form" novalidate hidden>
-        <label class="f">新しいログインパスワード (8 文字以上)<input id="auNew" type="password" autocomplete="new-password"></label>
-        <div class="btns"><button type="submit" class="primary">ログインパスワードを変更</button><button type="button" id="auNewCancel">やめる</button></div>
-      </form>
-      <div id="authIn" class="btns" hidden><button type="button" id="auChange">ログインパスワードを変更</button><button type="button" id="auOut">ログアウト</button></div>
-      <p class="status" id="authMsg" role="status"></p>
-    </section>
-
-    <section class="dlg-sec" id="secVault">
-      <h3>保存庫 (アカウント)</h3>
-      <p class="hint" id="vaultInfo"></p>
-      <form id="vaultCreate" class="dlg-form" novalidate hidden>
-        <label class="f">表示名 (任意)<input id="vcName" type="text" autocomplete="nickname" placeholder="例: 細川"></label>
-        <label class="f">保存庫のパスワード (8 文字以上)<input id="vcPass" type="password" autocomplete="new-password" minlength="8"></label>
-        <label class="f">パスワードの確認<input id="vcPass2" type="password" autocomplete="new-password"></label>
-        <button type="submit" class="primary">保存庫を作成</button>
-      </form>
-      <form id="vaultUnlock" class="dlg-form" hidden>
-        <label class="f">保存庫のパスワード<input id="vuPass" type="password" autocomplete="current-password"></label>
-        <button type="submit" class="primary">保存庫を開く</button>
-      </form>
-      <div id="vaultOpen" class="btns" hidden><button id="vaultLock" type="button">ロックする</button></div>
-      <p class="status" id="vaultMsg" role="status"></p>
-    </section>
-
-    <section class="dlg-sec" id="secCloud" hidden>
-      <h3>保存した解析</h3>
-      <div class="dlg-form row-save">
-        <label class="f">プロジェクト名<input id="projName" type="text" autocomplete="off"></label>
-        <div class="btns">
-          <button id="projSave" type="button" class="primary">保存</button>
-          <button id="projSaveAs" type="button">別名で保存</button>
-        </div>
-      </div>
-      <p class="status" id="projMsg" role="status"></p>
-      <div class="tblwrap"><table class="projlist"><thead><tr><th class="l">プロジェクト</th><th>ファイル</th><th>保存日時</th><th>サイズ</th><th></th></tr></thead><tbody id="projRows"></tbody></table></div>
-    </section>
-
-    <section class="dlg-sec" id="secAuto">
-      <h3>このブラウザへの自動保存</h3>
-      <p class="hint">読み込んだデータ・設定・ピーク・フィット結果・図を、このブラウザの中に暗号化して自動で保存します。ページを再読み込みしても、アプリが新しいバージョンになっても、作業はそのまま残ります。消えるのは、ファイルのタブを閉じたときと、下の「消去」を押したときだけです (アプリの更新でフィットの計算方法が変わったときは、フィット結果だけ消えます)。共用の PC ではオフにしてください。</p>
-      <label class="c"><input id="autoOn" type="checkbox" checked>作業内容をこのブラウザに自動保存する</label>
-      <div class="btns"><button id="autoClear" type="button" class="danger">このブラウザに保存した作業を消去</button></div>
-      <p class="status" id="autoMsg" role="status"></p>
-    </section>
-
-    <section class="dlg-sec" id="secFile">
-      <h3>暗号化ファイル (.pij.json)</h3>
-      <p class="hint">今の解析を、パスワードで暗号化した 1 つのファイルとして保存・読み込みします。ファイルが外に出ても、パスワードがなければ中身は読めません。</p>
+    <section class="dlg-sec">
+      <h3>保存</h3>
       <div class="dlg-form">
-        <label class="c" id="fileUseVaultBox"><input id="fileUseVault" type="checkbox" checked>保存庫と同じパスワードを使う</label>
-        <label class="f" id="filePassBox">ファイルのパスワード (8 文字以上)<input id="filePass" type="password" autocomplete="new-password"></label>
+        <label class="f">プロジェクト名 (ファイル名)<input id="projName" type="text" autocomplete="off"></label>
+        <label class="c"><input id="projPassOn" type="checkbox">パスワードで保護する</label>
+        <label class="f" id="projPassBox" hidden>パスワード (8 文字以上)<input id="projPass" type="password" autocomplete="new-password"></label>
+        <p class="hint" id="projPassNote"></p>
         <div class="btns">
-          <button id="fileSave" type="button" class="primary">暗号化して保存</button>
-          <button id="fileOpen" type="button">暗号化ファイルを開く</button>
-          <input id="projFileIn" type="file" accept=".json,.pij" hidden>
+          <button id="projSave" type="button" class="primary">保存 (上書き)</button>
+          <button id="projSaveAs" type="button">名前を付けて保存</button>
         </div>
       </div>
-      <form id="fileUnlock" class="dlg-form" hidden>
-        <label class="f"><span id="fileUnlockLabel">ファイルのパスワード</span><input id="fuPass" type="password" autocomplete="current-password"></label>
-        <div class="btns"><button type="submit" class="primary">開く</button><button id="fuCancel" type="button">やめる</button></div>
-      </form>
-      <p class="status" id="fileMsg" role="status"></p>
     </section>
+
+    <section class="dlg-sec">
+      <h3>開く</h3>
+      <p class="hint">.pint ファイルは Peak Integrator 専用の形式です (中身は暗号化・圧縮したデータで、ほかのソフトでは読めません)。ファイルを画面にドロップしても開けます。開くと今の作業と置き換わるので、並行して作業するときは新しい画面で開いてください。</p>
+      <div class="btns">
+        <button id="projOpen" type="button" class="primary">プロジェクトを開く…</button>
+        <button id="projNew" type="button">新しい画面を開く</button>
+        <input id="projFileIn" type="file" accept=".pint,.json" hidden>
+      </div>
+      <form id="projUnlock" class="dlg-form" hidden>
+        <label class="f"><span id="projUnlockLabel">パスワード</span><input id="projUnlockPass" type="password" autocomplete="current-password"></label>
+        <div class="btns"><button type="submit" class="primary">開く</button><button id="projUnlockCancel" type="button">やめる</button></div>
+      </form>
+    </section>
+
+    <section class="dlg-sec" id="secOld" hidden>
+      <h3>以前の版の自動保存</h3>
+      <p class="hint">以前の版がこのブラウザに自動保存した作業が残っています。復元してプロジェクトファイルとして保存するか、不要なら消去してください。</p>
+      <div class="btns"><button id="oldRestore" type="button">復元する</button><button id="oldDelete" type="button" class="danger">消去する</button></div>
+    </section>
+    <p class="status" id="projMsg" role="status"></p>
   </div>
 </div>
 <div class="toast" id="toast" role="status" hidden><span id="toastMsg"></span><button id="undoBtn" type="button">元に戻す</button></div>

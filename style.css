@@ -40,7 +40,9 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .brand { font-weight: 600; font-size: 18px; letter-spacing: .01em; display: flex; align-items: center; gap: 10px; }
 .brand svg { flex: none; }
 .count { color: var(--muted); font-size: 13px; flex: 1 1 200px; }
-.autotxt { font-size: 11px; margin-left: 8px; opacity: .85; }
+.projstate { font-weight: 600; color: var(--ink); margin-right: 8px; }
+.projstate .unsaved { font-weight: 400; color: var(--warn); margin-left: 6px; }
+.projstate .saved { font-weight: 400; color: var(--muted); margin-left: 6px; }
 .hdr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* the file tabs and the comparison button stay at the top while the page scrolls */
@@ -134,6 +136,15 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .ov-names .sw2 { width: 14px; height: 3px; border-radius: 2px; }
 .ov-names small { grid-column: 2; color: var(--muted); font-size: 11px; margin-top: -4px; overflow-wrap: anywhere; }
 .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.stackset { display: grid; gap: 8px; }
+.stackset .gapf { max-width: 260px; }
+.stack-list { display: grid; gap: 4px; max-width: 560px; }
+.srow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 2px 0; border-bottom: 1px dashed var(--line); }
+.srow .sw2 { width: 14px; height: 3px; border-radius: 2px; }
+.srow .slabel { font-size: 13px; overflow-wrap: anywhere; }
+.srow .ordbtns { display: flex; gap: 4px; }
+.srow .ordbtns button, .figmove button { min-width: 32px; min-height: 32px; padding: 0 6px; }
+.figmove { display: inline-flex; gap: 4px; }
 .ov-names .ordbtns { grid-column: 3; grid-row: 1; display: flex; gap: 4px; }
 .ov-names .ordbtns button { min-width: 32px; min-height: 32px; padding: 0 6px; }
 .linkish { background: none; border: 0; padding: 0 2px; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; min-height: 0; }
@@ -179,6 +190,7 @@ button.acct { display: inline-flex; align-items: center; gap: 8px; }
 .lockdot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; }
 .lockdot.open { background: var(--accent); border-color: var(--accent); }
 .lockdot.locked { background: var(--warn); border-color: var(--warn); }
+.lockdot.dirty { background: var(--warn); border-color: var(--warn); }
 .dlg-back { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .45); display: grid; place-items: start center; overflow-y: auto;
   padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
 .dlg { width: min(820px, 100%); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px 22px; display: grid; gap: 14px; box-shadow: 0 12px 40px rgb(0 0 0 / .3); }

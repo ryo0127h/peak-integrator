@@ -12,3 +12,4 @@ results/
 # OS / editor
 Thumbs.db
 .DS_Store
+*.pint
