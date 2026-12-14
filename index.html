@@ -31,6 +31,7 @@
   <div class="tabbar">
     <nav class="tabs" id="tabs" role="tablist" aria-label="ファイル"></nav>
     <button class="tab cmp-tab" id="cmpBtn" type="button" role="tab" aria-selected="false" title="全ファイルのピーク面積を比べる" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M2 13V7M6 13V3M10 13V9M14 13V5" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"/></svg>全データ比較解析</button>
+    <button class="tab cmp-tab diff-tab" id="diffBtn" type="button" role="tab" aria-selected="false" title="スペクトル同士を引き算して比べる" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M1 9c2 0 2-6 4-6s2 6 4 6 2-3 5-3M4 13h7" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"/></svg>差スペクトル</button>
   </div>
 
   <!-- ===== per-file analysis ===== -->
@@ -262,6 +263,28 @@
       </article>
       <div id="figList" class="figlist"></div>
     </div>
+  </section>
+
+  <!-- ===== difference spectra ===== -->
+  <section id="viewDiff" hidden aria-labelledby="diffTitle">
+    <div class="tblhead">
+      <h2 id="diffTitle">差スペクトル</h2>
+      <div class="btns"><button id="diffAdd" type="button" class="primary">＋ 差スペクトルを追加</button></div>
+    </div>
+    <p class="hint">2 つのスペクトルを引き算 (A − k × B) して差スペクトルを作ります。B は A の横軸の点に合わせて直線補間し、両方が重なる範囲だけを計算します。いくつでも作れ、下のグラフで差スペクトル同士や元のスペクトルと比べられます。引き算はグラフごとに選んだ「縦軸の値」(生データ・ベースラインを引いた強度・基準ピークで規格化) で行います。</p>
+    <div class="tblwrap"><table id="diffTable" class="difftbl"></table></div>
+    <div class="tblhead figs-head">
+      <h2>差スペクトル比較グラフ</h2>
+      <div class="layoutbar">
+        <span class="lb-label">並べ方</span>
+        <div class="seg" role="group" aria-label="グラフの並べ方">
+          <button type="button" data-dcols="1">縦に並べる</button>
+          <button type="button" data-dcols="2">横に並べる</button>
+        </div>
+        <button id="dfigAdd" type="button" class="primary">＋ グラフを追加</button>
+      </div>
+    </div>
+    <div id="diffGraphs" class="graphs"><div id="dfList" class="figlist"></div></div>
   </section>
 
   <section id="viewEmpty" class="empty" hidden>

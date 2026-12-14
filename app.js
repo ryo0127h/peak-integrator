@@ -504,9 +504,10 @@ function render() {
   $("viewEmpty").hidden = !empty;
   $("viewSpec").hidden = empty || S.view !== "spec";
   $("viewCmp").hidden = empty || S.view !== "cmp";
+  $("viewDiff").hidden = empty || S.view !== "diff";
   $("count").textContent = empty ? "" : `${S.specs.length} ファイル · フィット済み ${S.specs.filter(s => s.fit).length}`;
   if (empty) return;
-  if (S.view === "spec") renderSpec(); else renderCompare();
+  if (S.view === "spec") renderSpec(); else if (S.view === "diff") renderDiff(); else renderCompare();
   scheduleAutosave();
 }
 function renderTabs() {
@@ -521,6 +522,8 @@ function renderTabs() {
   tabs.push(`<button class="tab add" type="button" data-addtab="1">＋ 追加</button>`);
   $("cmpBtn").hidden = !S.specs.length;
   $("cmpBtn").setAttribute("aria-selected", String(S.view === "cmp"));
+  $("diffBtn").hidden = !S.specs.length;
+  $("diffBtn").setAttribute("aria-selected", String(S.view === "diff"));
   $("tabs").innerHTML = tabs.join("");
 }
 
@@ -921,11 +924,11 @@ function renderTrend(qty, fitted, groups) {
   const { layout } = plotBase();
   Plotly.react("trend", tr, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
     margin: T.margin, title: { text: esc(f.title || defTitle), font: { size: T.title, color: "#18222b" }, x: 0.02 },
-    showlegend: f.legend, legend: { font: { size: T.tick, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" }, xaxis, yaxis }, PCFG);
+    showlegend: f.legend, legend: legendOf(f, T), xaxis, yaxis }, PCFG);
 }
 // the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, names: {}, order: [], open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, legendPos: "right", names: {}, order: [], open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 const seriesKey = g => g.name || sig(g.mean, 4); // legend names follow the peak, by its name or rounded centre
 function renderTrendSettings(series) {
@@ -974,7 +977,15 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({})) {
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
   xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN,
-  names: {}, order: [], open: false });
+  legendPos: "right", names: {}, order: [], open: false });
+// where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
+const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
+function legendOf(f, T) {
+  const L = { font: { size: T.tick, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" }, p = f.legendPos || "right";
+  if (p === "right") return L;
+  return { ...L, x: p[1] === "r" ? 0.99 : 0.01, xanchor: p[1] === "r" ? "right" : "left", y: p[0] === "t" ? 0.99 : 0.01, yanchor: p[0] === "t" ? "top" : "bottom",
+    bordercolor: "#c8d0d6", borderwidth: 1 };
+}
 const REF_STYLES = [["all", "点線 + ▼ + 名前"], ["line", "点線 + 名前"], ["mark", "▼ + 名前"], ["nolabel", "点線 + ▼ (名前なし)"]];
 // legend order: the keys in `order` come first in that order, any others after them in their natural order
 function byOrder(order, keys) {
@@ -1000,7 +1011,7 @@ const figTitle = (f, i) => f.title || `図 ${i + 1}`;
 const colorOfSpec = (sp, all) => PALETTE[Math.max(0, all.indexOf(sp)) % PALETTE.length]; // a file keeps its colour in every figure
 const saveBarHTML = (target, base) => `<span class="savebar" data-target="${target}" data-base="${esc(base)}"></span>`;
 // the "axes, ticks and legend" panel shared by spectrum figures and the trend graph (isTrend: no offset option, a note for label axes)
-function settingsHTML(f, namesHTML, isTrend) {
+function settingsHTML(f, namesHTML, isTrend, isDiff) {
   const num = k => (Number.isFinite(f[k]) ? f[k] : "");
   const box = (k, label) => `<label class="c"><input type="checkbox" data-k="${k}" ${f[k] ? "checked" : ""}>${label}</label>`;
   const field = (k, label) => `<label class="f">${label}<input type="number" step="any" data-k="${k}" value="${num(k)}"></label>`;
@@ -1014,7 +1025,8 @@ function settingsHTML(f, namesHTML, isTrend) {
           ${isTrend ? '<p class="hint xcat-note" hidden>横軸がラベルのときは、範囲と目盛りは指定できません。</p>' : ""}</fieldset>
         <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
           <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div></fieldset>
-        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}${isTrend ? "" : box("offset", "縦にずらして重ねる") + box("showRef", "基準ピーク (Si など) の位置を表示") + `
+        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}
+          <label class="f">凡例の位置<select data-k="legendPos">${LEGEND_POS.map(([v, l]) => `<option value="${v}" ${(f.legendPos || "right") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${isTrend ? "" : box("offset", "縦にずらして重ねる") + (isDiff ? box("zero", "差スペクトルの 0 の線") : "") + box("showRef", isDiff ? "元のスペクトルの基準ピーク (Si など) の位置を表示" : "基準ピーク (Si など) の位置を表示") + `
           <label class="f">基準ピークの表記<input type="text" data-k="refLabel" value="${esc(f.refLabel || "")}" placeholder="自動 (ピーク名)" autocomplete="off"></label>
           <label class="f">基準ピークの描き方<select data-k="refStyle">${REF_STYLES.map(([v, l]) => `<option value="${v}" ${(f.refStyle || "all") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <p class="hint">表記に {pos} と書くとその位置の数値が入ります (例: Si(111) {pos}°)。</p>`}</fieldset>
@@ -1076,11 +1088,9 @@ function renderFigure(f, i, all) {
   // normalized views need a fit and a reference peak in each file; files without them are left out and named
   const chosen = figSpecs(f, all), skipped = [];
   const series = chosen.map(sp => {
-    if (f.mode === "raw") return { sp, ...working(sp.st, sp) };
-    const F = sp.fit, ref = F?.peaks.find(p => p.id === sp.refId);
-    if (!F || !ref || !(ref.area > 0) || !(ref.h > 0)) { skipped.push(sp.name); return null; }
-    const div = f.mode === "area" ? ref.area : ref.h;
-    return { sp, x: F.x, y: Float64Array.from(F.y, (v, j) => (v - F.baseline[j]) / div) };
+    const c = curveOf(sp, f.mode);
+    if (c.err) { skipped.push(sp.name); return null; }
+    return { sp, ...c };
   }).filter(Boolean);
   const specs = series.map(s => s.sp);
   plotDiv.hidden = !specs.length; empty.hidden = !!specs.length;
@@ -1115,11 +1125,20 @@ function renderFigure(f, i, all) {
   const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m), T);
   if (f.showRef && !refs.length) warns.push("基準ピークが設定されたファイルが無いため、基準ピークの位置は表示していません。");
   const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
-  // reference peak: a dotted line with its name, and a ▼ above the peak in each file
-  const shapes = [], annotations = [], autoRef = [...new Set(refs.map(r => r.name))].join(" / ");
+  const shapes = [], annotations = [];
+  drawRefs(f, refs, Math.abs(x1 - x0) || 1, pad, T, traces, shapes, annotations, q);
+  const { layout } = plotBase();
+  Plotly.react(plotDiv, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
+    margin: T.margin, title: { text: esc(figTitle(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
+    showlegend: f.legend && specs.length <= 20, legend: legendOf(f, T),
+    shapes, annotations, xaxis, yaxis }, PCFG);
+}
+// reference peak: a dotted line with its name, and a ▼ above the peak in each file
+function drawRefs(f, refs, span, pad, T, traces, shapes, annotations, q) {
+  const autoRef = [...new Set(refs.map(r => r.name))].join(" / ");
   if (q("refLabel")) q("refLabel").placeholder = autoRef ? `自動: ${autoRef}` : "自動 (ピーク名)";
   if (refs.length) {
-    const style = f.refStyle || "all", cs = refs.map(r => r.c), span = Math.abs(x1 - x0) || 1;
+    const style = f.refStyle || "all", cs = refs.map(r => r.c);
     const lines = Math.max(...cs) - Math.min(...cs) < 0.02 * span ? [{ c: cs.reduce((a, b) => a + b, 0) / cs.length, color: REF_COLOR }] : refs.map(r => ({ c: r.c, color: r.color }));
     if (style !== "mark") for (const l of lines) shapes.push({ type: "line", xref: "x", yref: "paper", x0: l.c, x1: l.c, y0: 0, y1: 1, layer: "below", line: { color: l.color, width: 1, dash: "dot" } });
     // the label: the user's own wording ({pos} = the position), or the peak name(s)
@@ -1130,11 +1149,17 @@ function renderFigure(f, i, all) {
       marker: { symbol: "triangle-down", size: Math.round(T.fs * 0.75), color: refs.map(r => r.color), line: { width: 0 } },
       customdata: refs.map(r => [r.file, r.name]), hovertemplate: `%{customdata[0]}<br>基準 %{customdata[1]}: %{x:.4g}<extra></extra>` });
   }
-  const { layout } = plotBase();
-  Plotly.react(plotDiv, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
-    margin: T.margin, title: { text: esc(figTitle(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
-    showlegend: f.legend && specs.length <= 20, legend: { font: { size: T.tick, color: "#000000" }, bgcolor: "rgba(255,255,255,0.85)" },
-    shapes, annotations, xaxis, yaxis }, PCFG);
+}
+// one file's curve in a figure's y scale; { err } says why it cannot be drawn
+function curveOf(sp, mode) {
+  if (mode === "raw" || !mode) return working(sp.st, sp);
+  const F = sp.fit;
+  if (!F) return { err: "フィットしていません" };
+  if (mode === "base") return { x: F.x, y: Float64Array.from(F.y, (v, j) => v - F.baseline[j]) };
+  const ref = F.peaks.find(p => p.id === sp.refId);
+  if (!ref || !(ref.area > 0) || !(ref.h > 0)) return { err: "基準ピークがありません" };
+  const div = mode === "area" ? ref.area : ref.h;
+  return { x: F.x, y: Float64Array.from(F.y, (v, j) => (v - F.baseline[j]) / div) };
 }
 const REF_COLOR = "#0f6b74";
 // where each drawn file's reference peak sits on its (offset / normalized) curve
@@ -1152,18 +1177,26 @@ function refMarks(series, traces, all) {
   });
   return out;
 }
-// "trend" is the area-trend graph; numbers are spectrum figures. Both live in #cmpGraphs and share these handlers.
-const figOf = el => { const id = el.closest("[data-fig]")?.dataset.fig; return id === "trend" ? S.trendFig : S.figs.find(f => f.id === +id); };
-const redrawFig = f => (f === S.trendFig ? renderCompare() : renderFigures(sortedSpecs()));
+// "trend" is the area-trend graph, "d<n>" a difference graph, plain numbers spectrum figures. They live in #cmpGraphs / #diffGraphs and share these handlers.
+const figOf = el => { const id = el.closest("[data-fig]")?.dataset.fig;
+  return id === "trend" ? S.trendFig : id?.startsWith("d") ? S.dfigs.find(f => `d${f.id}` === id) : S.figs.find(f => f.id === +id); };
+const isDfig = f => S.dfigs.includes(f);
+const redrawFig = f => (f === S.trendFig ? renderCompare() : isDfig(f) ? renderDiff() : renderFigures(sortedSpecs()));
+const onGraphs = (type, fn, capture) => ["cmpGraphs", "diffGraphs"].forEach(id => $(id).addEventListener(type, fn, capture));
 $("figAdd").addEventListener("click", () => {
   S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true });
   renderFigures(sortedSpecs());
   $("figList").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
-$("cmpGraphs").addEventListener("change", e => {
+onGraphs("change", e => {
   const t = e.target, f = figOf(t), all = sortedSpecs();
   if (!f || t.closest("#trendChips")) return; // the peak chips have their own handler
-  if (t.hasAttribute("data-allsamples")) f.samples = t.checked ? null : all.map(sp => sp.id);
+  if (t.hasAttribute("data-alldiffs")) { f.allDiffs = t.checked; if (!t.checked) f.diffIds = S.diffs.map(d => d.id); }
+  else if (t.dataset.item) { // difference graphs: one difference ("d<id>") or measured spectrum ("s<id>")
+    const id = +t.dataset.item.slice(1), arr = t.dataset.item[0] === "d" ? f.diffIds : f.specIds, at = arr.indexOf(id);
+    if (t.checked && at < 0) arr.push(id);
+    if (!t.checked && at >= 0) arr.splice(at, 1);
+  } else if (t.hasAttribute("data-allsamples")) f.samples = t.checked ? null : all.map(sp => sp.id);
   else if (t.dataset.sample) {
     const id = +t.dataset.sample, cur = new Set(f.samples ?? all.map(sp => sp.id));
     t.checked ? cur.add(id) : cur.delete(id);
@@ -1172,7 +1205,7 @@ $("cmpGraphs").addEventListener("change", e => {
     const v = t.value.trim(); if (v) f.names[t.dataset.name] = v; else delete f.names[t.dataset.name];
   } else if (t.dataset.k) {
     const k = t.dataset.k;
-    if (FIG_BOOL.includes(k)) { f[k] = t.checked; t.blur(); }
+    if (FIG_BOOL.includes(k) || k === "zero") { f[k] = t.checked; t.blur(); }
     else if (FIG_SIZE.includes(k)) {
       const v = parseFloat(t.value);
       f[k] = k === "fontSize" ? (v >= 6 && v <= 48 ? v : 12) : v >= 100 && v <= 6000 ? v : NaN;
@@ -1182,9 +1215,11 @@ $("cmpGraphs").addEventListener("change", e => {
   } else return;
   redrawFig(f);
 });
-$("cmpGraphs").addEventListener("toggle", e => { const f = e.target.matches?.("details") && figOf(e.target); if (f) f.open = e.target.open; }, true);
+onGraphs("toggle", e => { const f = e.target.matches?.("details") && figOf(e.target); if (f) f.open = e.target.open; }, true);
+const cardOf = f => (f === S.trendFig ? $("trendCard") : document.querySelector(`[data-fig="${isDfig(f) ? "d" : ""}${f.id}"]`));
+const rebuildCards = f => { (f === S.trendFig ? $("trendSet") : isDfig(f) ? $("dfList") : $("figList")).dataset.sig = ""; };
 // legend order: ↑↓ move a row; the order covers the rows shown now, keys not shown keep their place after them
-$("cmpGraphs").addEventListener("click", e => {
+onGraphs("click", e => {
   const b = e.target.closest("[data-ord]"), f = b && figOf(b);
   if (!f) return;
   e.preventDefault(); // the buttons sit inside <label>s
@@ -1198,12 +1233,10 @@ $("cmpGraphs").addEventListener("click", e => {
     f.order = [...keys, ...(f.order || []).filter(k => !keys.includes(String(k)))];
   }
   const again = b.dataset.ord !== "reset" && `[data-ord="${b.dataset.ord}"][data-key="${CSS.escape(b.dataset.key)}"]`;
-  if (f === S.trendFig) { $("trendSet").dataset.sig = ""; renderCompare(); }
-  else { $("figList").dataset.sig = ""; renderFigures(sortedSpecs()); }
-  const card = f === S.trendFig ? $("trendCard") : $("figList").querySelector(`[data-fig="${f.id}"]`);
-  if (again) card?.querySelector(again)?.focus(); // keep the keyboard on the moved row
+  rebuildCards(f); redrawFig(f);
+  if (again) cardOf(f)?.querySelector(again)?.focus(); // keep the keyboard on the moved row
 });
-$("cmpGraphs").addEventListener("click", e => {
+onGraphs("click", e => {
   const b = e.target.closest("[data-figact]"), f = b && figOf(b);
   if (!f) return;
   const act = b.dataset.figact;
@@ -1211,12 +1244,229 @@ $("cmpGraphs").addEventListener("click", e => {
     if (act === "reset") { S.trendFig = { ...trendDefaults(), title: f.title, open: true }; $("trendSet").dataset.sig = ""; renderCompare(); }
     return;
   }
-  const i = S.figs.indexOf(f);
-  if (act === "dup") S.figs.splice(i + 1, 0, { ...structuredClone(f), id: S.nextFigId++, title: `${figTitle(f, i)} のコピー` });
-  if (act === "del" && S.figs.length > 1) S.figs.splice(i, 1);
-  if (act === "reset") Object.assign(f, { ...figDefaults(), title: f.title, samples: f.samples, open: true });
-  $("figList").dataset.sig = ""; // settings changed wholesale: rebuild the cards
-  renderFigures(sortedSpecs());
+  const list = isDfig(f) ? S.dfigs : S.figs, i = list.indexOf(f), title = isDfig(f) ? dfigTitle(f, i) : figTitle(f, i);
+  if (act === "dup") list.splice(i + 1, 0, { ...structuredClone(f), id: isDfig(f) ? S.nextDfigId++ : S.nextFigId++, title: `${title} のコピー` });
+  if (act === "del" && list.length > 1) list.splice(i, 1);
+  if (act === "reset") Object.assign(f, isDfig(f)
+    ? { ...dfigDefaults(), title: f.title, allDiffs: f.allDiffs, diffIds: f.diffIds, specIds: f.specIds, open: true }
+    : { ...figDefaults(), title: f.title, samples: f.samples, open: true });
+  rebuildCards(f); // settings changed wholesale: rebuild the cards
+  redrawFig(f);
+});
+
+/* ---------- difference spectra: A − k × B, compared with each other and with the measured spectra ---------- */
+const DIFF_COLORS = ["#b8322a", "#5b3aa0", "#0b7a5c", "#b05f00", "#1d3f63", "#a3376e", "#5f6f0e", "#0f6b8f"];
+const MODE_Y = { raw: "Intensity", base: "Intensity (baseline-subtracted)", area: "Normalized intensity (/ A_ref)", height: "Normalized intensity (/ I_ref)" };
+const MODE_OPTS = [["raw", "生データ"], ["base", "ベースラインを引いた強度 (要フィット)"], ["area", "基準ピークの面積で規格化"], ["height", "基準ピークの高さで規格化 (頂点 = 1)"]];
+// allDiffs: every difference (also ones made later); otherwise diffIds. specIds: measured spectra drawn alongside.
+const dfigDefaults = () => ({ ...figDefaults(), allDiffs: true, diffIds: [], specIds: [], zero: true });
+S.diffs = []; S.nextDiffId = 1; S.diffLayout = { cols: 1 };
+S.dfigs = [{ id: 1, ...dfigDefaults(), open: true }]; S.nextDfigId = 2;
+const specById = id => S.specs.find(sp => sp.id === id);
+const diffColor = d => DIFF_COLORS[Math.max(0, S.diffs.indexOf(d)) % DIFF_COLORS.length];
+const dfigTitle = (f, i) => f.title || `差スペクトル ${i + 1}`;
+function diffName(d) {
+  const A = specById(d.a), B = specById(d.b), k = Number.isFinite(d.k) ? d.k : 1;
+  return d.name || `${A ? A.name : "?"} − ${k !== 1 ? `${sig(k, 4)} × ` : ""}${B ? B.name : "?"}`;
+}
+// y(x) of a curve at the points xs by straight-line interpolation; NaN outside its range. x may run either way.
+function interpAt(x, y, xs) {
+  const n = x.length, asc = x[0] <= x[n - 1];
+  const X = asc ? x : Float64Array.from(x).reverse(), Y = asc ? y : Float64Array.from(y).reverse(), out = new Float64Array(xs.length);
+  for (let i = 0; i < xs.length; i++) {
+    const v = xs[i];
+    if (!(v >= X[0] && v <= X[n - 1])) { out[i] = NaN; continue; }
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (X[mid] <= v) lo = mid; else hi = mid; }
+    const t = X[hi] === X[lo] ? 0 : (v - X[lo]) / (X[hi] - X[lo]);
+    out[i] = Y[lo] + t * (Y[hi] - Y[lo]);
+  }
+  return out;
+}
+// A − k × B on A's points where B overlaps, in the given y scale
+function diffCurve(d, mode) {
+  const A = specById(d.a), B = specById(d.b);
+  if (!A || !B) return { err: "元のファイルが閉じられています" };
+  const ca = curveOf(A, mode), cb = curveOf(B, mode);
+  if (ca.err) return { err: `A: ${ca.err}` };
+  if (cb.err) return { err: `B: ${cb.err}` };
+  if (ca.x.length < 2 || cb.x.length < 2) return { err: "データ点が足りません" };
+  const yb = interpAt(cb.x, cb.y, ca.x), k = Number.isFinite(d.k) ? d.k : 1, x = [], y = [];
+  for (let i = 0; i < ca.x.length; i++) if (Number.isFinite(yb[i])) { x.push(ca.x[i]); y.push(ca.y[i] - k * yb[i]); }
+  if (x.length < 2) return { err: "A と B の横軸の範囲が重なっていません" };
+  return { x: Float64Array.from(x), y: Float64Array.from(y) };
+}
+function renderDiffTable() {
+  const all = sortedSpecs(), tb = $("diffTable");
+  const sg = S.diffs.map(d => d.id).join(",") + "|" + all.map(sp => `${sp.id}:${sp.name}`).join(",");
+  if (tb.dataset.sig !== sg) {
+    tb.dataset.sig = sg;
+    const opts = cur => all.map(sp => `<option value="${sp.id}" ${sp.id === cur ? "selected" : ""}>${esc(sp.name)}</option>`).join("") +
+      (specById(cur) ? "" : '<option value="" selected>(閉じたファイル)</option>');
+    tb.innerHTML = S.diffs.length ? `<thead><tr><th></th><th>名前 (凡例)</th><th>A (引かれる側)</th><th></th><th>k</th><th></th><th>B (引く側)</th><th>計算できる範囲</th><th></th></tr></thead>
+      <tbody>${S.diffs.map(d => `<tr data-diff="${d.id}">
+        <td><span class="sw2" style="background:${diffColor(d)}"></span></td>
+        <td><input type="text" data-dk="name" value="${esc(d.name)}" autocomplete="off" aria-label="差スペクトルの名前"></td>
+        <td><select data-dk="a" aria-label="A (引かれる側)">${opts(d.a)}</select></td><td class="op">−</td>
+        <td><input type="number" step="any" data-dk="k" value="${d.k}" class="knum" aria-label="倍率 k"></td><td class="op">×</td>
+        <td><select data-dk="b" aria-label="B (引く側)">${opts(d.b)}</select></td>
+        <td class="dstat"></td>
+        <td class="acts"><button type="button" data-dact="swap" title="A と B を入れ替える">⇄ 入れ替え</button><button type="button" class="danger" data-dact="del">削除</button></td></tr>`).join("")}</tbody>`
+      : '<tbody><tr><td class="hint">まだ差スペクトルがありません。「＋ 差スペクトルを追加」で作れます。</td></tr></tbody>';
+  }
+  for (const d of S.diffs) { // default name as the placeholder, and where it can be computed (on the raw data)
+    const tr = tb.querySelector(`[data-diff="${d.id}"]`);
+    if (!tr) continue;
+    tr.querySelector('[data-dk="name"]').placeholder = diffName({ ...d, name: "" });
+    const c = diffCurve(d, "raw"), st = tr.querySelector(".dstat");
+    st.textContent = c.err || `${sig(Math.min(c.x[0], c.x[c.x.length - 1]), 5)} – ${sig(Math.max(c.x[0], c.x[c.x.length - 1]), 5)} ${UNIT(specById(d.a)?.kind)} (${c.x.length} 点)`;
+    st.classList.toggle("warn", !!c.err);
+  }
+}
+function dfigItems(f, all) {
+  const diffs = (f.allDiffs ? S.diffs : S.diffs.filter(d => f.diffIds.includes(d.id))).map(d => ({ key: `d${d.id}`, d, label: diffName(d), color: diffColor(d) }));
+  const specs = all.filter(sp => f.specIds.includes(sp.id)).map(sp => ({ key: `s${sp.id}`, sp, label: sp.name, ph: ovDefaultName(sp), color: colorOfSpec(sp, all) }));
+  return [...diffs, ...specs];
+}
+function dfigCardHTML(f, i, all) {
+  const items = dfigItems(f, all), byK = new Map(items.map(it => [it.key, it]));
+  const names = legendRows(byOrder(f.order, items.map(it => it.key)).map(k => { const it = byK.get(k);
+    return [k, it.label, it.color, { value: f.names[k] || "", placeholder: it.ph || it.label }]; })) || '<span class="hint">グラフに載せるものがありません。</span>';
+  const chip = (key, on, dis, color, label) => `<label class="chip"><input type="checkbox" data-item="${key}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}>
+    <span class="sw2" style="background:${color}"></span>${esc(label)}</label>`;
+  return `<article class="figcard" data-fig="d${f.id}">
+    <div class="fighead">
+      <label class="f figname">グラフの名前<input type="text" data-k="title" value="${esc(f.title)}" placeholder="差スペクトル ${i + 1}" autocomplete="off"></label>
+      <label class="f figmode">縦軸の値 (引き算もこの値で行います)
+        <select data-k="mode">${MODE_OPTS.map(([v, l]) => `<option value="${v}" ${f.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <div class="btns">${saveBarHTML(`dfig-${f.id}`, dfigTitle(f, i))}<button type="button" data-figact="dup">複製</button>
+        <button type="button" class="danger" data-figact="del" ${S.dfigs.length === 1 ? "disabled" : ""}>削除</button></div>
+    </div>
+    <fieldset class="figsamples"><legend>グラフに載せるもの</legend>
+      <label class="c"><input type="checkbox" data-alldiffs ${f.allDiffs ? "checked" : ""}>すべての差スペクトル (後から作ったものも含む)</label>
+      <div class="chips">${S.diffs.map(d => chip(`d${d.id}`, f.allDiffs || f.diffIds.includes(d.id), f.allDiffs, diffColor(d), diffName(d))).join("") ||
+        '<span class="hint">差スペクトルはまだありません。上の表で作ってください。</span>'}</div>
+      <span class="tp-label">一緒に比べる元のスペクトル</span>
+      <div class="chips">${all.map(sp => chip(`s${sp.id}`, f.specIds.includes(sp.id), false, colorOfSpec(sp, all), sp.name)).join("")}</div>
+    </fieldset>
+    <div class="plotbox figure"><div class="cplot" id="dfig-${f.id}"></div><div class="placeholder figempty" hidden></div></div>
+    <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false, true)}</details>
+  </article>`;
+}
+function renderDiff() {
+  renderDiffTable();
+  const all = sortedSpecs(), list = $("dfList");
+  // rebuild the cards only when graphs, their contents, differences or files change, so typing in a card is never interrupted
+  const sg = S.dfigs.map(f => `${f.id}:${f.allDiffs ? "*" : f.diffIds.join(".")}:${f.specIds.join(".")}`).join(",") + "|" +
+    S.diffs.map(d => `${d.id}:${diffName(d)}`).join(",") + "|" + all.map(sp => `${sp.id}:${ovDefaultName(sp)}`).join(",");
+  if (list.dataset.sig !== sg) { list.dataset.sig = sg; list.innerHTML = S.dfigs.map((f, i) => dfigCardHTML(f, i, all)).join(""); fillSaveBars(list); }
+  const g = $("diffGraphs"), two = S.diffLayout.cols === 2, changed = g.classList.contains("cols-2") !== two;
+  g.classList.toggle("cols-2", two);
+  document.querySelectorAll("[data-dcols]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.dcols === S.diffLayout.cols)));
+  S.dfigs.forEach((f, i) => renderDiffFigure(f, i, all));
+  if (changed) requestAnimationFrame(() => g.querySelectorAll(".cplot").forEach(dv => { if (dv.data) try { Plotly.Plots.resize(dv); } catch {} }));
+  scheduleAutosave();
+}
+function renderDiffFigure(f, i, all) {
+  const card = $("dfList").querySelector(`[data-fig="d${f.id}"]`);
+  if (!card) return;
+  const q = k => card.querySelector(`[data-k="${k}"]`), warns = [], plotDiv = $(`dfig-${f.id}`), empty = card.querySelector(".figempty");
+  const msg = card.querySelector(".figmsg"), say = () => { msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0); };
+  card.querySelector('[data-figact="del"]').disabled = S.dfigs.length === 1;
+  card.querySelector(".savebar").dataset.base = dfigTitle(f, i);
+  q("mode").value = f.mode;
+  const items = dfigItems(f, all), skipped = [];
+  const series = items.map(it => {
+    const c = it.d ? diffCurve(it.d, f.mode) : curveOf(it.sp, f.mode);
+    if (c.err) { skipped.push(`${it.label} (${c.err})`); return null; }
+    return { ...it, x: c.x, y: c.y };
+  }).filter(Boolean);
+  plotDiv.hidden = !series.length; empty.hidden = !!series.length;
+  empty.textContent = items.length ? "表示できるものがありません。下の注意を見てください。"
+    : S.diffs.length ? "グラフに載せる差スペクトルかスペクトルを選んでください。" : "上の表で差スペクトルを作ってください。";
+  if (skipped.length) warns.push(`表示できないもの: ${skipped.join(", ")}`);
+  if (!series.length) { Plotly.purge(plotDiv); say(); return; }
+  const sp0 = series.find(s => s.sp)?.sp || specById(series[0].d.a), kind0 = sp0?.kind || "generic";
+  const onlyDiff = series.every(s => s.d), yBase = (onlyDiff ? "Δ " : "") + (MODE_Y[f.mode] || "Intensity");
+  let step = 0;
+  if (f.offset && series.length > 1) for (const { y } of series) if (y.length) step = Math.max(step, 0.35 * (arrMax(y) - arrMin(y)));
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const rank = new Map(byOrder(f.order, series.map(s => s.key)).map((k, j) => [k, j + 1]));
+  const traces = series.map((s, k) => {
+    s.off = k * step;
+    const ys = Float64Array.from(s.y, v => v + s.off), xa = s.x[0], xb = s.x[s.x.length - 1];
+    x0 = Math.min(x0, xa, xb); x1 = Math.max(x1, xa, xb); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys));
+    if (s.d && f.zero) { y0 = Math.min(y0, s.off); y1 = Math.max(y1, s.off); }
+    return { x: s.x, y: ys, name: esc(f.names[s.key] || s.ph || s.label), legendrank: rank.get(s.key), mode: "lines", type: "scatter",
+      line: { width: s.d ? 1.6 : 1, color: s.color } };
+  });
+  const spIdx = series.map((s, k) => (s.sp ? k : -1)).filter(k => k >= 0);
+  const refs = f.showRef && spIdx.length ? refMarks(spIdx.map(k => series[k]), spIdx.map(k => traces[k]), all) : [];
+  const pad = 0.04 * ((y1 - y0) || 1);
+  if (refs.length) y1 = Math.max(y1, ...refs.map(r => r.y + pad * 1.5));
+  const nx = f.xAuto && niceAxis(x0, x1, 8, false), ny = f.yAuto && niceAxis(y0, y1, 6, false);
+  if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step });
+  if (ny) Object.assign(f, { yMin: ny.min, yMax: ny.max, yStep: ny.step });
+  const yDef = step ? `${yBase} (offset)` : yBase;
+  q("xTitle").placeholder = xlabelOf(kind0); q("yTitle").placeholder = yDef;
+  if (!card.contains(document.activeElement)) { // never overwrite a field being edited
+    FIG_NUM.forEach(k => { q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
+    [...FIG_BOOL, "zero"].forEach(k => { q(k).checked = !!f[k]; });
+  }
+  const T = figText(f);
+  const xaxis = ovAxis(f.xTitle || xlabelOf(kind0), f.xMin, f.xMax, f.xStep, !!sp0?.st.revx, f.grid, m => warns.push(m), T);
+  const yaxis = ovAxis(f.yTitle || yDef, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m), T);
+  if (f.showRef && spIdx.length && !refs.length) warns.push("元のスペクトルに基準ピークが無いため、基準ピークの位置は表示していません。");
+  say();
+  const shapes = [], annotations = [];
+  if (f.zero) { // the zero level of each difference (one line when they are not offset)
+    const zs = [...new Map(series.filter(s => s.d).map(s => [s.off, step ? s.color : "#6b7780"])).entries()];
+    for (const [yz, color] of zs) shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: yz, y1: yz, layer: "below", line: { color, width: 1, dash: "dash" } });
+  }
+  drawRefs(f, refs, Math.abs(x1 - x0) || 1, pad, T, traces, shapes, annotations, q);
+  const { layout } = plotBase();
+  Plotly.react(plotDiv, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
+    margin: T.margin, title: { text: esc(dfigTitle(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
+    showlegend: f.legend && series.length <= 30, legend: legendOf(f, T),
+    shapes, annotations, xaxis, yaxis }, PCFG);
+}
+$("diffAdd").addEventListener("click", () => {
+  const all = sortedSpecs();
+  if (!all.length) return;
+  // a new difference starts as (2nd file) − (1st file); pick the files in its row
+  S.diffs.push({ id: S.nextDiffId++, a: all[Math.min(1, all.length - 1)].id, b: all[0].id, k: 1, name: "" });
+  renderDiff();
+  $("diffTable").querySelector("tbody tr:last-child select")?.focus();
+});
+$("diffTable").addEventListener("change", e => {
+  const t = e.target, tr = t.closest("[data-diff]"), d = tr && S.diffs.find(x => x.id === +tr.dataset.diff), k = t.dataset.dk;
+  if (!d || !k) return;
+  if (k === "name") d.name = t.value.trim();
+  else if (k === "k") { const v = parseFloat(t.value); d.k = Number.isFinite(v) ? v : 1; t.value = d.k; }
+  else d[k] = +t.value;
+  renderDiff();
+});
+$("diffTable").addEventListener("click", e => {
+  const b = e.target.closest("[data-dact]"), tr = b?.closest("[data-diff]"), d = tr && S.diffs.find(x => x.id === +tr.dataset.diff);
+  if (!d) return;
+  if (b.dataset.dact === "swap") [d.a, d.b] = [d.b, d.a];
+  if (b.dataset.dact === "del") {
+    S.diffs.splice(S.diffs.indexOf(d), 1);
+    S.dfigs.forEach(f => { f.diffIds = f.diffIds.filter(id => id !== d.id); delete f.names[`d${d.id}`]; });
+  }
+  $("diffTable").dataset.sig = "";
+  renderDiff();
+});
+$("viewDiff").querySelector(".layoutbar").addEventListener("click", e => {
+  const b = e.target.closest("button[data-dcols]");
+  if (!b) return;
+  S.diffLayout.cols = +b.dataset.dcols;
+  renderDiff();
+});
+$("dfigAdd").addEventListener("click", () => {
+  S.dfigs.push({ id: S.nextDfigId++, ...dfigDefaults(), open: true });
+  renderDiff();
+  $("dfList").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 // which graphs are shown, and whether they sit side by side or stacked
@@ -1710,6 +1960,7 @@ const PROJ_APP = "peak-integrator", PROJ_V = 1;
 function snapshotProject() {
   return { app: PROJ_APP, v: PROJ_V, savedAt: new Date().toISOString(),
     view: S.view, activeId: S.activeId, axis: S.axis, sel: [...S.sel], lineKeys: [...S.lineKeys], figs: S.figs, trendFig: S.trendFig, layout: S.cmpLayout, gref: S.gref,
+    diffs: S.diffs, dfigs: S.dfigs, diffLayout: S.diffLayout,
     ui: { gtol: $("gtol").value, ctol: $("ctol").value, bRefTol: $("bRefTol").value, qty: $("qty").value, showErr: $("showErr").checked },
     specs: S.specs.map(sp => ({ id: sp.id, name: sp.name, kind: sp.kind, meta: sp.meta, colNames: sp.colNames,
       cols: sp.cols.map(c => Array.from(c, v => (Number.isFinite(v) ? v : null))), ycol: sp.ycol, pt: sp.pt, st: sp.st,
@@ -1738,8 +1989,8 @@ async function restoreProject(P, say, { refit = true } = {}) {
   S.sel = new Set(P.sel || []); S.lineKeys = new Set(P.lineKeys || []);
   // figures (older project files carry one overlay setting instead: it becomes the first figure)
   const figs = Array.isArray(P.figs) && P.figs.length ? P.figs : [{ ...(P.ov || {}), offset: P.ui?.offset !== false }];
-  S.figs = figs.map((o, i) => {
-    const f = { ...figDefaults(), ...o, id: o.id ?? i + 1, names: o.names || {}, samples: Array.isArray(o.samples) ? o.samples : null };
+  const revive = (o, i, defaults) => {
+    const f = { ...defaults(), ...o, id: o.id ?? i + 1, names: o.names || {} };
     FIG_NUM.forEach(k => { f[k] = numOr(o[k]); });
     FIG_BOOL.forEach(k => { f[k] = o[k] !== false; });
     FIG_SIZE.forEach(k => { f[k] = numOr(o[k]); });
@@ -1747,10 +1998,23 @@ async function restoreProject(P, say, { refit = true } = {}) {
     f.order = Array.isArray(o.order) ? o.order.map(String) : [];
     f.refLabel = typeof o.refLabel === "string" ? o.refLabel : "";
     if (!REF_STYLES.some(([v]) => v === f.refStyle)) f.refStyle = "all";
+    if (!MODE_OPTS.some(([v]) => v === f.mode)) f.mode = "raw";
+    if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
     return f;
-  });
+  };
+  S.figs = figs.map((o, i) => ({ ...revive(o, i, figDefaults), samples: Array.isArray(o.samples) ? o.samples : null }));
   S.nextFigId = maxOf(S.figs, f => f.id) + 1;
   $("figList").dataset.sig = "";
+  // difference spectra and their graphs
+  S.diffs = (Array.isArray(P.diffs) ? P.diffs : []).filter(d => d && Number.isFinite(+d.id))
+    .map(d => ({ id: +d.id, a: +d.a, b: +d.b, k: Number.isFinite(+d.k) && d.k !== null && d.k !== "" ? +d.k : 1, name: typeof d.name === "string" ? d.name : "" }));
+  S.nextDiffId = maxOf(S.diffs, d => d.id) + 1;
+  const dfs = Array.isArray(P.dfigs) && P.dfigs.length ? P.dfigs : [{ id: 1, open: true }];
+  const ids = v => (Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : []);
+  S.dfigs = dfs.map((o, i) => ({ ...revive(o, i, dfigDefaults), allDiffs: o.allDiffs !== false, diffIds: ids(o.diffIds), specIds: ids(o.specIds), zero: o.zero !== false }));
+  S.nextDfigId = maxOf(S.dfigs, f => f.id) + 1;
+  S.diffLayout = { cols: P.diffLayout?.cols === 2 ? 2 : 1 };
+  $("dfList").dataset.sig = ""; $("diffTable").dataset.sig = "";
   const ui = P.ui || {};
   ["gtol", "ctol", "bRefTol"].forEach(id => { if (ui[id] != null) $(id).value = ui[id]; });
   if (["0.15", "0.2", "8"].includes(String(ui.gtol))) $("gtol").value = 0.5; // earlier default tolerances become the current default
@@ -1762,6 +2026,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
   FIG_SIZE.forEach(k => { S.trendFig[k] = numOr(tf[k]); });
   S.trendFig.fontSize = fontOf(S.trendFig);
   S.trendFig.order = Array.isArray(tf.order) ? tf.order.map(String) : [];
+  if (!LEGEND_POS.some(([v]) => v === S.trendFig.legendPos)) S.trendFig.legendPos = "right";
   $("trendSet").dataset.sig = "";
   const g = P.gref || {};
   S.gref = { on: !!g.on, pos: numOr(g.pos), tol: Number.isFinite(+g.tol) && +g.tol > 0 ? +g.tol : 0.3, name: g.name || "", add: g.add !== false };
@@ -1769,7 +2034,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
   S.cmpLayout = { show: ["both", "trend", "spectra"].includes(P.layout?.show) ? P.layout.show : "both", cols: P.layout?.cols === 2 ? 2 : 1 };
   $("showErr").checked = ui.showErr !== false;
   S.activeId = S.specs.some(s => s.id === P.activeId) ? P.activeId : S.specs[0]?.id ?? null;
-  S.view = P.view === "cmp" ? "cmp" : "spec";
+  S.view = ["cmp", "diff"].includes(P.view) ? P.view : "spec";
   render();
   // fits whose saved result could not be used: re-run them from the saved peak parameters (they start at the optimum, so this is quick)
   const todo = S.specs.filter(s => s._refit), dropped = todo.length;
@@ -2287,6 +2552,7 @@ $("openBtn").addEventListener("click", () => $("fileIn").click());
 $("fileIn").addEventListener("change", async e => { if (e.target.files.length) await readFiles([...e.target.files]); e.target.value = ""; });
 // the comparison button sits beside the file tabs in the bar that stays at the top of the screen
 $("cmpBtn").addEventListener("click", () => { S.view = "cmp"; render(); window.scrollTo({ top: 0 }); });
+$("diffBtn").addEventListener("click", () => { S.view = "diff"; render(); window.scrollTo({ top: 0 }); });
 /* reorder files by dragging their tabs (or Alt + ←/→ on a focused tab) */
 const DRAG_TYPE = "application/x-peak-integrator-file";
 function moveSpec(id, toIndex) {
