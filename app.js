@@ -1067,7 +1067,7 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
         <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
           <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div></fieldset>
         <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}
-          <label class="f">凡例の位置<select data-k="legendPos">${LEGEND_POS.map(([v, l]) => `<option value="${v}" ${(f.legendPos || "right") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${isTrend ? "" : box("offset", "縦にずらして重ねる") + (isDiff ? box("zero", "差スペクトルの 0 の線") : "") + box("showRef", isDiff ? "元のスペクトルの基準ピーク (Si など) の位置を表示" : "基準ピーク (Si など) の位置を表示") + `
+          <label class="f">凡例の位置<select data-k="legendPos">${LEGEND_POS.map(([v, l]) => `<option value="${v}" ${(f.legendPos || "right") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${isTrend ? "" : box("offset", "縦にずらして重ねる") + (isDiff ? box("zero", "差スペクトルの 0 の線") + box("showOpt", "k の最適化に使った範囲を色付け") : "") + box("showRef", isDiff ? "元のスペクトルの基準ピーク (Si など) の位置を表示" : "基準ピーク (Si など) の位置を表示") + `
           <label class="f">基準ピークの表記<input type="text" data-k="refLabel" value="${esc(f.refLabel || "")}" placeholder="自動 (ピーク名)" autocomplete="off"></label>
           <label class="f">基準ピークの描き方<select data-k="refStyle">${REF_STYLES.map(([v, l]) => `<option value="${v}" ${(f.refStyle || "all") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <p class="hint">表記に {pos} と書くとその位置の数値が入ります (例: Si(111) {pos}°)。</p>`}</fieldset>
@@ -1258,7 +1258,7 @@ onGraphs("change", e => {
     const v = t.value.trim(); if (v) f.names[t.dataset.name] = v; else delete f.names[t.dataset.name];
   } else if (t.dataset.k) {
     const k = t.dataset.k;
-    if (FIG_BOOL.includes(k) || k === "zero") { f[k] = t.checked; t.blur(); }
+    if (FIG_BOOL.includes(k) || k === "zero" || k === "showOpt") { f[k] = t.checked; t.blur(); }
     else if (k === "gap") { const v = parseFloat(t.value); f.gap = v >= 0 ? v : NaN; t.value = Number.isFinite(f.gap) ? f.gap : ""; f.yAuto = true; }
     else if (FIG_SIZE.includes(k)) {
       const v = parseFloat(t.value);
@@ -1326,7 +1326,7 @@ const DIFF_COLORS = ["#b8322a", "#5b3aa0", "#0b7a5c", "#b05f00", "#1d3f63", "#a3
 const MODE_Y = { raw: "Intensity", base: "Intensity (baseline-subtracted)", area: "Normalized intensity (/ A_ref)", height: "Normalized intensity (/ I_ref)" };
 const MODE_OPTS = [["raw", "生データ"], ["base", "ベースラインを引いた強度 (要フィット)"], ["area", "基準ピークの面積で規格化"], ["height", "基準ピークの高さで規格化 (頂点 = 1)"]];
 // allDiffs: every difference (also ones made later); otherwise diffIds. specIds: measured spectra drawn alongside.
-const dfigDefaults = () => ({ ...figDefaults(), allDiffs: true, diffIds: [], specIds: [], zero: true });
+const dfigDefaults = () => ({ ...figDefaults(), allDiffs: true, diffIds: [], specIds: [], zero: true, showOpt: true });
 S.diffs = []; S.nextDiffId = 1; S.diffLayout = { cols: 1 };
 S.dfigs = [{ id: 1, ...dfigDefaults(), open: true }]; S.nextDfigId = 2;
 const specById = id => S.specs.find(sp => sp.id === id);
@@ -1334,7 +1334,38 @@ const diffColor = d => DIFF_COLORS[Math.max(0, S.diffs.indexOf(d)) % DIFF_COLORS
 const dfigTitle = (f, i) => f.title || `差スペクトル ${i + 1}`;
 function diffName(d) {
   const A = specById(d.a), B = specById(d.b), k = Number.isFinite(d.k) ? d.k : 1;
-  return d.name || `${A ? A.name : "?"} − ${k !== 1 ? `${sig(k, 4)} × ` : ""}${B ? B.name : "?"}`;
+  if (d.name) return d.name;
+  return `${A ? A.name : "?"} − ${d.auto ? "k × " : k !== 1 ? `${sig(k, 4)} × ` : ""}${B ? B.name : "?"}${d.auto ? " (k 最適化)" : ""}`;
+}
+// "17-18.5, 25–27 ; 30~32" → [[17, 18.5], [25, 27], [30, 32]]
+function parseRanges(s) {
+  const num = "(-?\\d+(?:\\.\\d*)?(?:[eE][-+]?\\d+)?|-?\\.\\d+)", re = new RegExp(`${num}\\s*(?:-|–|—|~|〜|～|:)\\s*${num}`, "g"), out = [];
+  for (const m of String(s || "").matchAll(re)) { const a = +m[1], b = +m[2]; if (Number.isFinite(a) && Number.isFinite(b) && a !== b) out.push([Math.min(a, b), Math.max(a, b)]); }
+  return out;
+}
+const fmtRanges = rs => rs.map(([a, b]) => `${sig(a, 6)}–${sig(b, 6)}`).join(", ");
+// the weight k (and, if asked, a constant c) that make A − k·B − c smallest in the least-squares sense over the chosen ranges only,
+// so that the real changes outside them (shifts, new peaks) are not "fitted away"
+function optimizeWeight(x, ya, yb, ranges, withOffset) {
+  let n = 0, sa = 0, sb = 0, sab = 0, sbb = 0, saa = 0;
+  for (let i = 0; i < x.length; i++) {
+    if (!Number.isFinite(yb[i]) || !ranges.some(([lo, hi]) => x[i] >= lo && x[i] <= hi)) continue;
+    const a = ya[i], b = yb[i];
+    n++; sa += a; sb += b; sab += a * b; sbb += b * b; saa += a * a;
+  }
+  if (n < 3) return { err: "最適化する範囲にデータ点がほとんどありません (A と B が重なる範囲で指定してください)" };
+  let k, c = 0;
+  if (withOffset) {
+    const vb = sbb - sb * sb / n;
+    if (!(vb > 0)) return { err: "最適化する範囲で B が平らなため、k を決められません" };
+    k = (sab - sa * sb / n) / vb; c = (sa - k * sb) / n;
+  } else {
+    if (!(sbb > 0)) return { err: "最適化する範囲で B が 0 のため、k を決められません" };
+    k = sab / sbb;
+  }
+  // root-mean-square residual inside the ranges
+  const ss = saa - 2 * k * sab - 2 * c * sa + k * k * sbb + 2 * k * c * sb + n * c * c;
+  return { k, c, rms: Math.sqrt(Math.max(0, ss) / n), n };
 }
 // y(x) of a curve at the points xs by straight-line interpolation; NaN outside its range. x may run either way.
 function interpAt(x, y, xs) {
@@ -1358,10 +1389,19 @@ function diffCurve(d, mode) {
   if (ca.err) return { err: `A: ${ca.err}` };
   if (cb.err) return { err: `B: ${cb.err}` };
   if (ca.x.length < 2 || cb.x.length < 2) return { err: "データ点が足りません" };
-  const yb = interpAt(cb.x, cb.y, ca.x), k = Number.isFinite(d.k) ? d.k : 1, x = [], y = [];
-  for (let i = 0; i < ca.x.length; i++) if (Number.isFinite(yb[i])) { x.push(ca.x[i]); y.push(ca.y[i] - k * yb[i]); }
+  const yb = interpAt(cb.x, cb.y, ca.x);
+  let k = Number.isFinite(d.k) ? d.k : 1, c = 0, opt = null;
+  if (d.auto) { // k from the residual in the chosen ranges (in this y scale)
+    const ranges = parseRanges(d.ranges);
+    if (!ranges.length) return { err: "最適化する範囲を「17-18.5, 25-27」のように入れてください" };
+    opt = optimizeWeight(ca.x, ca.y, yb, ranges, !!d.offset);
+    if (opt.err) return { err: opt.err };
+    ({ k, c } = opt); opt.ranges = ranges;
+  }
+  const x = [], y = [];
+  for (let i = 0; i < ca.x.length; i++) if (Number.isFinite(yb[i])) { x.push(ca.x[i]); y.push(ca.y[i] - k * yb[i] - c); }
   if (x.length < 2) return { err: "A と B の横軸の範囲が重なっていません" };
-  return { x: Float64Array.from(x), y: Float64Array.from(y) };
+  return { x: Float64Array.from(x), y: Float64Array.from(y), k, c, opt };
 }
 function renderDiffTable() {
   const all = sortedSpecs(), tb = $("diffTable");
@@ -1371,23 +1411,38 @@ function renderDiffTable() {
     const opts = cur => all.map(sp => `<option value="${sp.id}" ${sp.id === cur ? "selected" : ""}>${esc(sp.name)}</option>`).join("") +
       (specById(cur) ? "" : '<option value="" selected>(閉じたファイル)</option>');
     tb.innerHTML = S.diffs.length ? `<thead><tr><th></th><th>名前 (凡例)</th><th>A (引かれる側)</th><th></th><th>k</th><th></th><th>B (引く側)</th><th>計算できる範囲</th><th></th></tr></thead>
-      <tbody>${S.diffs.map(d => `<tr data-diff="${d.id}">
+      <tbody>${S.diffs.map(d => `<tr class="drow" data-diff="${d.id}">
         <td><span class="sw2" style="background:${diffColor(d)}"></span></td>
         <td><input type="text" data-dk="name" value="${esc(d.name)}" autocomplete="off" aria-label="差スペクトルの名前"></td>
         <td><select data-dk="a" aria-label="A (引かれる側)">${opts(d.a)}</select></td><td class="op">−</td>
         <td><input type="number" step="any" data-dk="k" value="${d.k}" class="knum" aria-label="倍率 k"></td><td class="op">×</td>
         <td><select data-dk="b" aria-label="B (引く側)">${opts(d.b)}</select></td>
         <td class="dstat"></td>
-        <td class="acts"><button type="button" data-dact="swap" title="A と B を入れ替える">⇄ 入れ替え</button><button type="button" class="danger" data-dact="del">削除</button></td></tr>`).join("")}</tbody>`
+        <td class="acts"><button type="button" data-dact="swap" title="A と B を入れ替える">⇄ 入れ替え</button><button type="button" class="danger" data-dact="del">削除</button></td></tr>
+        <tr class="optrow" data-diff="${d.id}"><td></td><td colspan="8"><div class="optbox">
+          <label class="c"><input type="checkbox" data-dk="auto" ${d.auto ? "checked" : ""}>残差が最小になるように k を決める</label>
+          <label class="f optranges">最小にする範囲 (横軸)<input type="text" data-dk="ranges" value="${esc(d.ranges || "")}" placeholder="例: 17-18.5, 25-27" autocomplete="off"></label>
+          <label class="c"><input type="checkbox" data-dk="offset" ${d.offset ? "checked" : ""}>一定のずれ c も合わせる (A − k×B − c)</label>
+          <span class="optres"></span></div></td></tr>`).join("")}</tbody>`
       : '<tbody><tr><td class="hint">まだ差スペクトルがありません。「＋ 差スペクトルを追加」で作れます。</td></tr></tbody>';
   }
   for (const d of S.diffs) { // default name as the placeholder, and where it can be computed (on the raw data)
-    const tr = tb.querySelector(`[data-diff="${d.id}"]`);
+    const tr = tb.querySelector(`tr.drow[data-diff="${d.id}"]`), orow = tb.querySelector(`tr.optrow[data-diff="${d.id}"]`);
     if (!tr) continue;
     tr.querySelector('[data-dk="name"]').placeholder = diffName({ ...d, name: "" });
-    const c = diffCurve(d, "raw"), st = tr.querySelector(".dstat");
-    st.textContent = c.err || `${sig(Math.min(c.x[0], c.x[c.x.length - 1]), 5)} – ${sig(Math.max(c.x[0], c.x[c.x.length - 1]), 5)} ${UNIT(specById(d.a)?.kind)} (${c.x.length} 点)`;
-    st.classList.toggle("warn", !!c.err);
+    const c = diffCurve(d, "raw"), st = tr.querySelector(".dstat"), kin = tr.querySelector('[data-dk="k"]');
+    const ov = diffCurve({ ...d, auto: false }, "raw"); // the overlap, whatever happens with the optimization
+    st.textContent = ov.err || `${sig(Math.min(ov.x[0], ov.x[ov.x.length - 1]), 5)} – ${sig(Math.max(ov.x[0], ov.x[ov.x.length - 1]), 5)} ${UNIT(specById(d.a)?.kind)} (${ov.x.length} 点)`;
+    st.classList.toggle("warn", !!ov.err);
+    // k: typed by hand, or the optimized value (shown for the raw data; each graph optimizes in its own y scale)
+    kin.disabled = !!d.auto;
+    if (d.auto && !c.err) kin.value = sig(c.k, 6);
+    else if (!d.auto && document.activeElement !== kin) kin.value = d.k;
+    orow.querySelector('[data-dk="ranges"]').disabled = !d.auto; orow.querySelector('[data-dk="offset"]').disabled = !d.auto;
+    const res = orow.querySelector(".optres");
+    res.textContent = !d.auto ? "" : c.err ? c.err
+      : `生データでの結果: k = ${sig(c.k, 5)}${d.offset ? `, c = ${sig(c.c, 4)}` : ""} · 範囲内の残差 (RMS) ${sig(c.opt.rms, 3)} · ${c.opt.n} 点 · ${fmtRanges(c.opt.ranges)}`;
+    res.classList.toggle("warn", !!(d.auto && c.err));
   }
 }
 function dfigItems(f, all) {
@@ -1438,7 +1493,7 @@ function renderDiffFigure(f, i, all) {
   const card = $("dfList").querySelector(`[data-fig="d${f.id}"]`);
   if (!card) return;
   const q = k => card.querySelector(`[data-k="${k}"]`), warns = [], plotDiv = $(`dfig-${f.id}`), empty = card.querySelector(".figempty");
-  const msg = card.querySelector(".figmsg"), say = () => { msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0); };
+  const infos = [], msg = card.querySelector(".figmsg"), say = () => { msg.textContent = [...infos, ...warns].join(" "); msg.classList.toggle("warn", warns.length > 0); };
   card.querySelector('[data-figact="del"]').disabled = S.dfigs.length === 1;
   card.querySelector(".savebar").dataset.base = dfigTitle(f, i);
   q("mode").value = f.mode;
@@ -1446,12 +1501,14 @@ function renderDiffFigure(f, i, all) {
   const series = items.map(it => {
     const c = it.d ? diffCurve(it.d, f.mode) : curveOf(it.sp, f.mode);
     if (c.err) { skipped.push(`${it.label} (${c.err})`); return null; }
-    return { ...it, x: c.x, y: c.y };
+    return { ...it, x: c.x, y: c.y, opt: c.opt, kk: c.k, cc: c.c };
   }).filter(Boolean);
   plotDiv.hidden = !series.length; empty.hidden = !!series.length;
   empty.textContent = items.length ? "表示できるものがありません。下の注意を見てください。"
     : S.diffs.length ? "グラフに載せる差スペクトルかスペクトルを選んでください。" : "上の表で差スペクトルを作ってください。";
   if (skipped.length) warns.push(`表示できないもの: ${skipped.join(", ")}`);
+  // the optimized weights, in this graph's y scale
+  for (const s of series) if (s.opt) infos.push(`${f.names[s.key] || s.label}: k = ${sig(s.kk, 5)}${s.d.offset ? `, c = ${sig(s.cc, 4)}` : ""} (${fmtRanges(s.opt.ranges)} の残差 RMS ${sig(s.opt.rms, 3)} で最小)。`);
   if (!series.length) { Plotly.purge(plotDiv); say(); return; }
   const sp0 = series.find(s => s.sp)?.sp || specById(series[0].d.a), kind0 = sp0?.kind || "generic";
   const onlyDiff = series.every(s => s.d), yBase = (onlyDiff ? "Δ " : "") + (MODE_Y[f.mode] || "Intensity");
@@ -1478,7 +1535,7 @@ function renderDiffFigure(f, i, all) {
   q("xTitle").placeholder = xlabelOf(kind0); q("yTitle").placeholder = yDef;
   if (!card.contains(document.activeElement)) { // never overwrite a field being edited
     FIG_NUM.forEach(k => { q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
-    [...FIG_BOOL, "zero"].forEach(k => { q(k).checked = !!f[k]; });
+    [...FIG_BOOL, "zero", "showOpt"].forEach(k => { q(k).checked = !!f[k]; });
   }
   const T = figText(f);
   const xaxis = ovAxis(f.xTitle || xlabelOf(kind0), f.xMin, f.xMax, f.xStep, !!sp0?.st.revx, f.grid, m => warns.push(m), T);
@@ -1489,6 +1546,15 @@ function renderDiffFigure(f, i, all) {
   if (f.zero) { // the zero level of each difference (one line when they are not offset)
     const zs = [...new Map(series.filter(s => s.d).map(s => [s.off, step ? s.color : "#6b7780"])).entries()];
     for (const [yz, color] of zs) shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: yz, y1: yz, layer: "below", line: { color, width: 1, dash: "dash" } });
+  }
+  if (f.showOpt) { // the ranges the weights were optimized on, tinted in each difference's colour
+    const seen = new Set();
+    for (const s of series) for (const [lo, hi] of s.opt?.ranges || []) {
+      const key = `${lo}:${hi}:${s.color}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      shapes.push({ type: "rect", xref: "x", yref: "paper", x0: lo, x1: hi, y0: 0, y1: 1, layer: "below", fillcolor: s.color, opacity: 0.09, line: { width: 0 } });
+    }
   }
   drawRefs(f, refs, Math.abs(x1 - x0) || 1, pad, T, traces, shapes, annotations, q);
   const { layout } = plotBase();
@@ -1503,14 +1569,20 @@ $("diffAdd").addEventListener("click", () => {
   // a new difference starts as (2nd file) − (1st file); pick the files in its row
   S.diffs.push({ id: S.nextDiffId++, a: all[Math.min(1, all.length - 1)].id, b: all[0].id, k: 1, name: "" });
   renderDiff();
-  $("diffTable").querySelector("tbody tr:last-child select")?.focus();
+  [...$("diffTable").querySelectorAll("tr.drow select")].at(-2)?.focus();
 });
 $("diffTable").addEventListener("change", e => {
   const t = e.target, tr = t.closest("[data-diff]"), d = tr && S.diffs.find(x => x.id === +tr.dataset.diff), k = t.dataset.dk;
   if (!d || !k) return;
   if (k === "name") d.name = t.value.trim();
   else if (k === "k") { const v = parseFloat(t.value); d.k = Number.isFinite(v) ? v : 1; t.value = d.k; }
-  else d[k] = +t.value;
+  else if (k === "ranges") d.ranges = t.value.trim();
+  else if (k === "offset") d.offset = t.checked;
+  else if (k === "auto") {
+    if (!t.checked) { const c = diffCurve(d, "raw"); if (!c.err) d.k = +sig(c.k, 6); } // turning it off keeps the last optimized k to adjust by hand
+    d.auto = t.checked;
+    if (d.auto && !d.ranges) setTimeout(() => $("diffTable").querySelector(`tr.optrow[data-diff="${d.id}"] [data-dk="ranges"]`)?.focus(), 0);
+  } else d[k] = +t.value;
   renderDiff();
 });
 $("diffTable").addEventListener("click", e => {
@@ -2138,11 +2210,12 @@ async function restoreProject(P, say, { refit = true } = {}) {
   $("figList").dataset.sig = "";
   // difference spectra and their graphs
   S.diffs = (Array.isArray(P.diffs) ? P.diffs : []).filter(d => d && Number.isFinite(+d.id))
-    .map(d => ({ id: +d.id, a: +d.a, b: +d.b, k: Number.isFinite(+d.k) && d.k !== null && d.k !== "" ? +d.k : 1, name: typeof d.name === "string" ? d.name : "" }));
+    .map(d => ({ id: +d.id, a: +d.a, b: +d.b, k: Number.isFinite(+d.k) && d.k !== null && d.k !== "" ? +d.k : 1, name: typeof d.name === "string" ? d.name : "",
+      auto: !!d.auto, ranges: typeof d.ranges === "string" ? d.ranges : "", offset: !!d.offset }));
   S.nextDiffId = maxOf(S.diffs, d => d.id) + 1;
   const dfs = Array.isArray(P.dfigs) && P.dfigs.length ? P.dfigs : [{ id: 1, open: true }];
   const ids = v => (Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : []);
-  S.dfigs = dfs.map((o, i) => ({ ...revive(o, i, dfigDefaults), allDiffs: o.allDiffs !== false, diffIds: ids(o.diffIds), specIds: ids(o.specIds), zero: o.zero !== false }));
+  S.dfigs = dfs.map((o, i) => ({ ...revive(o, i, dfigDefaults), allDiffs: o.allDiffs !== false, diffIds: ids(o.diffIds), specIds: ids(o.specIds), zero: o.zero !== false, showOpt: o.showOpt !== false }));
   S.nextDfigId = maxOf(S.dfigs, f => f.id) + 1;
   S.diffLayout = { cols: P.diffLayout?.cols === 2 ? 2 : 1 };
   $("dfList").dataset.sig = ""; $("diffTable").dataset.sig = "";
