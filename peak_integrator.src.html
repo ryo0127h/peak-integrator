@@ -121,6 +121,8 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .fighead .figname { flex: 1 1 220px; max-width: 360px; }
 .fighead .figmode { flex: 0 1 300px; }
 .figsamples { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px 10px; margin: 0; display: grid; gap: 8px; min-width: 0; }
+.figquick { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: end; }
+.figquick .f { flex: 0 1 240px; }
 .figsamples legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; cursor: pointer; max-width: 100%; }
@@ -1680,7 +1682,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({})) {
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", gap: NaN, stack: [],
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", gap: NaN, stack: [], xDir: "auto",
   legendPos: "right", names: {}, order: [], open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
@@ -1713,6 +1715,13 @@ S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true }); // start with 
 const figSpecs = (f, all) => (f.samples === null ? all : all.filter(sp => f.samples.includes(sp.id)));
 const figTitle = (f, i) => f.title || `図 ${i + 1}`;
 const colorOfSpec = (sp, all) => PALETTE[Math.max(0, all.indexOf(sp)) % PALETTE.length]; // a file keeps its colour in every figure
+// the x direction: "auto" follows the file (IR spectra run from high to low wavenumber), or always increasing / always reversed
+const X_DIRS = [["auto", "自動 (IR は反転)"], ["normal", "左 → 右に増加"], ["reverse", "反転 (右 → 左に増加)"]];
+const xReversed = (f, sp) => (f.xDir === "reverse" ? true : f.xDir === "normal" ? false : !!sp?.st.revx);
+// switches shown right above a graph
+const figQuickHTML = (f, isDiff) => `<div class="figquick">
+      <label class="f">横軸の向き<select data-k="xDir">${X_DIRS.map(([v, l]) => `<option value="${v}" ${(f.xDir || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      ${isDiff ? `<label class="c"><input type="checkbox" data-k="showOpt" ${f.showOpt ? "checked" : ""}>k の最適化に使った範囲を色付けする</label>` : ""}</div>`;
 const figMoveHTML = (i, n) => `<span class="figmove"><button type="button" data-figact="up" ${i === 0 ? "disabled" : ""} title="このグラフを前へ" aria-label="このグラフを前へ">↑</button><button type="button" data-figact="down" ${i === n - 1 ? "disabled" : ""} title="このグラフを後ろへ" aria-label="このグラフを後ろへ">↓</button></span>`;
 const saveBarHTML = (target, base) => `<span class="savebar" data-target="${target}" data-base="${esc(base)}"></span>`;
 // the "axes, ticks and legend" panel shared by spectrum figures and the trend graph (isTrend: no offset option, a note for label axes)
@@ -1747,7 +1756,7 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
         <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
           <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div></fieldset>
         <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}
-          <label class="f">凡例の位置<select data-k="legendPos">${LEGEND_POS.map(([v, l]) => `<option value="${v}" ${(f.legendPos || "right") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${isTrend ? "" : box("offset", "縦にずらして重ねる") + (isDiff ? box("zero", "差スペクトルの 0 の線") + box("showOpt", "k の最適化に使った範囲を色付け") : "") + box("showRef", isDiff ? "元のスペクトルの基準ピーク (Si など) の位置を表示" : "基準ピーク (Si など) の位置を表示") + `
+          <label class="f">凡例の位置<select data-k="legendPos">${LEGEND_POS.map(([v, l]) => `<option value="${v}" ${(f.legendPos || "right") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${isTrend ? "" : box("offset", "縦にずらして重ねる") + (isDiff ? box("zero", "差スペクトルの 0 の線") : "") + box("showRef", isDiff ? "元のスペクトルの基準ピーク (Si など) の位置を表示" : "基準ピーク (Si など) の位置を表示") + `
           <label class="f">基準ピークの表記<input type="text" data-k="refLabel" value="${esc(f.refLabel || "")}" placeholder="自動 (ピーク名)" autocomplete="off"></label>
           <label class="f">基準ピークの描き方<select data-k="refStyle">${REF_STYLES.map(([v, l]) => `<option value="${v}" ${(f.refStyle || "all") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <p class="hint">表記に {pos} と書くとその位置の数値が入ります (例: Si(111) {pos}°)。</p>`}</fieldset>
@@ -1790,7 +1799,7 @@ function figCardHTML(f, i, all) {
       <div class="chips">${all.map(sp => `<label class="chip"><input type="checkbox" data-sample="${sp.id}" ${shown.includes(sp) ? "checked" : ""} ${f.samples === null ? "disabled" : ""}>
         <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}</label>`).join("")}</div>
     </fieldset>
-    <div class="plotbox figure"><div class="cplot" id="fig-${f.id}"></div><div class="placeholder figempty" hidden>表示するデータを選んでください。</div></div>
+    ${figQuickHTML(f, false)}<div class="plotbox figure"><div class="cplot" id="fig-${f.id}"></div><div class="placeholder figempty" hidden>表示するデータを選んでください。</div></div>
     <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false, false, byOrder(f.stack, [...bySid.keys()]).map(k => [k, bySid.get(k).name, colorOfSpec(bySid.get(k), all)]))}</details>
   </article>`;
 }
@@ -1846,7 +1855,7 @@ function renderFigure(f, i, all) {
     FIG_BOOL.forEach(k => { q(k).checked = !!f[k]; });
   }
   const xt = f.xTitle || xlabelOf(kind0), yt = f.yTitle || (step ? `${yBase} (offset)` : yBase), T = figText(f);
-  const xaxis = ovAxis(xt, f.xMin, f.xMax, f.xStep, !!specs[0].st.revx, f.grid, m => warns.push(m), T);
+  const xaxis = ovAxis(xt, f.xMin, f.xMax, f.xStep, xReversed(f, specs[0]), f.grid, m => warns.push(m), T);
   const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m), T);
   if (f.showRef && !refs.length) warns.push("基準ピークが設定されたファイルが無いため、基準ピークの位置は表示していません。");
   const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
@@ -2151,7 +2160,7 @@ function dfigCardHTML(f, i, all) {
       <span class="tp-label">一緒に比べる元のスペクトル</span>
       <div class="chips">${all.map(sp => chip(`s${sp.id}`, f.specIds.includes(sp.id), false, colorOfSpec(sp, all), sp.name)).join("")}</div>
     </fieldset>
-    <div class="plotbox figure"><div class="cplot" id="dfig-${f.id}"></div><div class="placeholder figempty" hidden></div></div>
+    ${figQuickHTML(f, true)}<div class="plotbox figure"><div class="cplot" id="dfig-${f.id}"></div><div class="placeholder figempty" hidden></div></div>
     <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false, true, byOrder(f.stack, items.map(it => it.key)).map(k => [k, byK.get(k).label, byK.get(k).color]))}</details>
   </article>`;
 }
@@ -2218,7 +2227,7 @@ function renderDiffFigure(f, i, all) {
     [...FIG_BOOL, "zero", "showOpt"].forEach(k => { q(k).checked = !!f[k]; });
   }
   const T = figText(f);
-  const xaxis = ovAxis(f.xTitle || xlabelOf(kind0), f.xMin, f.xMax, f.xStep, !!sp0?.st.revx, f.grid, m => warns.push(m), T);
+  const xaxis = ovAxis(f.xTitle || xlabelOf(kind0), f.xMin, f.xMax, f.xStep, xReversed(f, sp0), f.grid, m => warns.push(m), T);
   const yaxis = ovAxis(f.yTitle || yDef, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m), T);
   if (f.showRef && spIdx.length && !refs.length) warns.push("元のスペクトルに基準ピークが無いため、基準ピークの位置は表示していません。");
   say();
@@ -2883,6 +2892,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     if (!MODE_OPTS.some(([v]) => v === f.mode)) f.mode = "raw";
     if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
     if (f.expMode !== "relayout") f.expMode = "scale";
+    if (!X_DIRS.some(([v]) => v === f.xDir)) f.xDir = "auto";
     return f;
   };
   S.figs = figs.map((o, i) => ({ ...revive(o, i, figDefaults), samples: Array.isArray(o.samples) ? o.samples : null }));

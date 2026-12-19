@@ -119,6 +119,8 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .fighead .figname { flex: 1 1 220px; max-width: 360px; }
 .fighead .figmode { flex: 0 1 300px; }
 .figsamples { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px 10px; margin: 0; display: grid; gap: 8px; min-width: 0; }
+.figquick { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: end; }
+.figquick .f { flex: 0 1 240px; }
 .figsamples legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; cursor: pointer; max-width: 100%; }
