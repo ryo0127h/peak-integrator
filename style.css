@@ -102,6 +102,11 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .difftbl td.dstat.warn { color: var(--warn); }
 .difftbl td.acts { white-space: nowrap; }
 .difftbl td.acts button { margin-left: 4px; }
+.difftbl td.terms { white-space: normal; min-width: 330px; }
+.difftbl .term { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.difftbl .term .coef { font-family: var(--font-num); font-weight: 600; min-width: 14px; }
+.difftbl .term .op { color: var(--muted); font-size: 16px; }
+.difftbl .term select { flex: 1 1 auto; }
 .difftbl tr.drow td { border-bottom: 0; }
 .difftbl tr.optrow td { padding-top: 0; }
 .optbox { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: end; padding: 6px 10px; background: var(--chip); border-radius: var(--r); }
@@ -121,6 +126,8 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .figsamples { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px 10px; margin: 0; display: grid; gap: 8px; min-width: 0; }
 .figquick { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: end; }
 .figquick .f { flex: 0 1 240px; }
+.figquick .gapq { flex: 0 1 170px; }
+.figquick .gapq.dim input { color: var(--muted); }
 .figsamples legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; cursor: pointer; max-width: 100%; }
@@ -146,8 +153,10 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .stackset { display: grid; gap: 8px; }
 .stackset .gapf { max-width: 260px; }
-.stack-list { display: grid; gap: 4px; max-width: 560px; }
-.srow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 2px 0; border-bottom: 1px dashed var(--line); }
+.stack-list { display: grid; gap: 4px; max-width: 720px; }
+.srow .sgap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.srow .sgap input { width: 110px; }
+.srow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 2px 0; border-bottom: 1px dashed var(--line); }
 .srow .sw2 { width: 14px; height: 3px; border-radius: 2px; }
 .srow .slabel { font-size: 13px; overflow-wrap: anywhere; }
 .srow .ordbtns { display: flex; gap: 4px; }

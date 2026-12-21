@@ -104,6 +104,11 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .difftbl td.dstat.warn { color: var(--warn); }
 .difftbl td.acts { white-space: nowrap; }
 .difftbl td.acts button { margin-left: 4px; }
+.difftbl td.terms { white-space: normal; min-width: 330px; }
+.difftbl .term { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.difftbl .term .coef { font-family: var(--font-num); font-weight: 600; min-width: 14px; }
+.difftbl .term .op { color: var(--muted); font-size: 16px; }
+.difftbl .term select { flex: 1 1 auto; }
 .difftbl tr.drow td { border-bottom: 0; }
 .difftbl tr.optrow td { padding-top: 0; }
 .optbox { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: end; padding: 6px 10px; background: var(--chip); border-radius: var(--r); }
@@ -123,6 +128,8 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .figsamples { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px 10px; margin: 0; display: grid; gap: 8px; min-width: 0; }
 .figquick { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: end; }
 .figquick .f { flex: 0 1 240px; }
+.figquick .gapq { flex: 0 1 170px; }
+.figquick .gapq.dim input { color: var(--muted); }
 .figsamples legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; cursor: pointer; max-width: 100%; }
@@ -148,8 +155,10 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .stackset { display: grid; gap: 8px; }
 .stackset .gapf { max-width: 260px; }
-.stack-list { display: grid; gap: 4px; max-width: 560px; }
-.srow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 2px 0; border-bottom: 1px dashed var(--line); }
+.stack-list { display: grid; gap: 4px; max-width: 720px; }
+.srow .sgap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.srow .sgap input { width: 110px; }
+.srow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 2px 0; border-bottom: 1px dashed var(--line); }
 .srow .sw2 { width: 14px; height: 3px; border-radius: 2px; }
 .srow .slabel { font-size: 13px; overflow-wrap: anywhere; }
 .srow .ordbtns { display: flex; gap: 4px; }
@@ -591,7 +600,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
       <h2 id="diffTitle">差スペクトル</h2>
       <div class="btns"><button id="diffAdd" type="button" class="primary">＋ 差スペクトルを追加</button></div>
     </div>
-    <p class="hint">2 つのスペクトルを引き算 (A − k × B) して差スペクトルを作ります。B は A の横軸の点に合わせて直線補間し、両方が重なる範囲だけを計算します。いくつでも作れ、下のグラフで差スペクトル同士や元のスペクトルと比べられます。引き算はグラフごとに選んだ「縦軸の値」(生データ・ベースラインを引いた強度・基準ピークで規格化) で行います。「残差が最小になるように k を決める」を選ぶと、指定した範囲だけで差 (A − k×B) の二乗和が最小になる k を最小二乗法で求めます。変化を見たいピークの所を範囲に入れると、そのシフトや増減まで打ち消されてしまうので、変化しないはずの領域 (共通のピークや背景) を指定してください。</p>
+    <p class="hint">スペクトルを引き算して差スペクトルを作ります。形は A − α×B − β×C − … で、「＋ 引く成分を追加」で引くスペクトルをいくつでも増やせます (係数を負にすれば足し算です)。引く成分は A の横軸の点に合わせて直線補間し、すべてが重なる範囲だけを計算します。いくつでも作れ、下のグラフで差スペクトル同士や元のスペクトルと比べられます。引き算はグラフごとに選んだ「縦軸の値」(生データ・ベースラインを引いた強度・基準ピークで規格化) で行います。「残差が最小になるように係数を決める」を選ぶと、指定した範囲だけで差の二乗和が最小になる係数 (α, β, …) をまとめて最小二乗法で求めます。変化を見たいピークの所を範囲に入れると、そのシフトや増減まで打ち消されてしまうので、変化しないはずの領域 (共通のピークや背景) を指定してください。</p>
     <div class="tblwrap"><table id="diffTable" class="difftbl"></table></div>
     <div class="tblhead figs-head">
       <h2>差スペクトル比較グラフ</h2>
@@ -1682,7 +1691,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({})) {
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", gap: NaN, stack: [], xDir: "auto",
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto",
   legendPos: "right", names: {}, order: [], open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
@@ -1718,29 +1727,43 @@ const colorOfSpec = (sp, all) => PALETTE[Math.max(0, all.indexOf(sp)) % PALETTE.
 // the x direction: "auto" follows the file (IR spectra run from high to low wavenumber), or always increasing / always reversed
 const X_DIRS = [["auto", "自動 (IR は反転)"], ["normal", "左 → 右に増加"], ["reverse", "反転 (右 → 左に増加)"]];
 const xReversed = (f, sp) => (f.xDir === "reverse" ? true : f.xDir === "normal" ? false : !!sp?.st.revx);
+// how curves are stacked: not at all, offset by the usual spacing (they may overlap a little), or far enough apart never to overlap
+const STACK_MODES = [["none", "重ねる (ずらさない)"], ["auto", "ずらして並べる (自動: 一番大きい曲線の高さの 35 %)"], ["clear", "重ならないように並べる (データの最大幅以上空ける)"], ["manual", "間隔を指定して並べる"]];
+const stackModeOf = f => (!f.offset ? "none" : ["clear", "manual"].includes(f.gapMode) ? f.gapMode : "auto");
 // switches shown right above a graph
 const figQuickHTML = (f, isDiff) => `<div class="figquick">
+      <label class="f">並べ方<select data-k="stackMode">${STACK_MODES.map(([v, l]) => `<option value="${v}" ${stackModeOf(f) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="f gapq">曲線の間隔 (縦軸の単位)<input type="number" step="any" min="0" data-k="gap" value="${Number.isFinite(f.gap) ? f.gap : ""}" placeholder="例: 5000"></label>
       <label class="f">横軸の向き<select data-k="xDir">${X_DIRS.map(([v, l]) => `<option value="${v}" ${(f.xDir || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       ${isDiff ? `<label class="c"><input type="checkbox" data-k="showOpt" ${f.showOpt ? "checked" : ""}>k の最適化に使った範囲を色付けする</label>` : ""}</div>`;
 const figMoveHTML = (i, n) => `<span class="figmove"><button type="button" data-figact="up" ${i === 0 ? "disabled" : ""} title="このグラフを前へ" aria-label="このグラフを前へ">↑</button><button type="button" data-figact="down" ${i === n - 1 ? "disabled" : ""} title="このグラフを後ろへ" aria-label="このグラフを後ろへ">↓</button></span>`;
 const saveBarHTML = (target, base) => `<span class="savebar" data-target="${target}" data-base="${esc(base)}"></span>`;
 // the "axes, ticks and legend" panel shared by spectrum figures and the trend graph (isTrend: no offset option, a note for label axes)
 // the stacking order (top of the list = top of the graph) of a figure's curves; rows: [key, label, color]
-const stackRows = rows => rows.map(([k, label, color], i, all) => `<div class="srow" data-srow="${esc(k)}"><span class="sw2" style="background:${color}"></span>
+// each row but the lowest can have its own spacing to the curve below it (empty = the common spacing)
+const stackRows = (rows, gaps = {}) => rows.map(([k, label, color], i, all) => `<div class="srow" data-srow="${esc(k)}"><span class="sw2" style="background:${color}"></span>
       <span class="slabel">${esc(label)}</span>
+      ${i < all.length - 1 ? `<label class="sgap">下との間隔<input type="number" step="any" data-sgap="${esc(k)}" value="${Number.isFinite(gaps[k]) ? gaps[k] : ""}" placeholder="共通" aria-label="${esc(label)} と下の曲線との間隔"></label>` : '<span class="sgap"></span>'}
       <span class="ordbtns"><button type="button" data-sord="up" data-key="${esc(k)}" ${i === 0 ? "disabled" : ""} aria-label="${esc(label)} を上へ" title="上へ">↑</button><button type="button" data-sord="down" data-key="${esc(k)}" ${i === all.length - 1 ? "disabled" : ""} aria-label="${esc(label)} を下へ" title="下へ">↓</button></span></div>`).join("");
 function stackHTML(f, rows) {
-  return `<fieldset class="stackset"><legend>重ねる順と間隔 (「縦にずらして重ねる」のとき)</legend>
-        <label class="f gapf">曲線の間隔 (縦軸の単位)<input type="number" step="any" min="0" data-k="gap" value="${Number.isFinite(f.gap) ? f.gap : ""}" placeholder="自動"></label>
-        <div class="stack-list">${stackRows(rows) || '<span class="hint">表示するものがありません。</span>'}</div>
-        <p class="hint">上の行ほどグラフの上に描きます。間隔を空欄にすると自動 (一番大きい曲線の高さの 35 %) です。
-          <button type="button" class="linkish" data-sord="legend">凡例の並びに合わせる</button> <button type="button" class="linkish" data-sord="reset">元の順に戻す</button></p></fieldset>`;
+  return `<fieldset class="stackset"><legend>重ねる順と、曲線ごとの間隔 (ずらして並べるとき)</legend>
+        <div class="stack-list">${stackRows(rows, f.gaps) || '<span class="hint">表示するものがありません。</span>'}</div>
+        <p class="hint">上の行ほどグラフの上に描きます。「下との間隔」はその曲線と 1 つ下の曲線の間隔 (縦軸の単位) で、空欄ならグラフの上で選んだ共通の間隔を使います。
+          <button type="button" class="linkish" data-sord="legend">凡例の並びに合わせる</button> <button type="button" class="linkish" data-sord="reset">元の順に戻す</button>
+          <button type="button" class="linkish" data-sord="cleargaps">個別の間隔をすべて消す</button></p></fieldset>`;
 }
-// the offset level of each key: the first key in the stacking order is drawn on top
-function stackLevels(f, keys) {
-  const top = byOrder(f.stack, keys);
-  return new Map(top.map((k, i) => [String(k), top.length - 1 - i]));
+// how far each curve is shifted up: the lowest curve stays put, and each one above it sits its own spacing (or the common one)
+// above the previous; the first key in the stacking order is drawn on top
+function stackOffsets(f, keys, step) {
+  const top = byOrder(f.stack, keys).map(String), out = new Map();
+  let off = 0;
+  for (let i = top.length - 1; i >= 0; i--) {
+    if (i < top.length - 1 && f.offset) off += Number.isFinite(f.gaps?.[top[i]]) ? f.gaps[top[i]] : step;
+    out.set(top[i], off);
+  }
+  return out;
 }
+const fillGapHints = (card, step) => card.querySelectorAll("[data-sgap]").forEach(el => { el.placeholder = step ? `共通 (${sig(step, 3)})` : "共通"; });
 function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
   const num = k => (Number.isFinite(f[k]) ? f[k] : "");
   const box = (k, label) => `<label class="c"><input type="checkbox" data-k="${k}" ${f[k] ? "checked" : ""}>${label}</label>`;
@@ -1836,9 +1859,9 @@ function renderFigure(f, i, all) {
   const step = stackStep(f, series, q);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   const rank = new Map(byOrder(f.order, specs.map(sp => String(sp.id))).map((k, i) => [k, i + 1]));
-  const level = stackLevels(f, specs.map(sp => String(sp.id)));
+  const level = stackOffsets(f, specs.map(sp => String(sp.id)), step); fillGapHints(card, step);
   const traces = series.map(({ sp, x, y }) => {
-    const off = level.get(String(sp.id)) * step, ys = Float64Array.from(y, v => v + off);
+    const off = level.get(String(sp.id)), ys = Float64Array.from(y, v => v + off);
     if (x.length) { x0 = Math.min(x0, x[0]); x1 = Math.max(x1, x[x.length - 1]); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys)); }
     return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), legendrank: rank.get(String(sp.id)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
   });
@@ -1852,8 +1875,8 @@ function renderFigure(f, i, all) {
   q("xTitle").placeholder = xlabelOf(kind0); q("yTitle").placeholder = step ? `${yBase} (offset)` : yBase;
   if (!card.contains(document.activeElement)) { // never overwrite a field being edited
     FIG_NUM.forEach(k => { q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
-    FIG_BOOL.forEach(k => { q(k).checked = !!f[k]; });
   }
+  FIG_BOOL.forEach(k => { q(k).checked = !!f[k]; }); // checkboxes always follow (a switch above the graph may change them)
   const xt = f.xTitle || xlabelOf(kind0), yt = f.yTitle || (step ? `${yBase} (offset)` : yBase), T = figText(f);
   const xaxis = ovAxis(xt, f.xMin, f.xMax, f.xStep, xReversed(f, specs[0]), f.grid, m => warns.push(m), T);
   const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m), T);
@@ -1867,13 +1890,23 @@ function renderFigure(f, i, all) {
     showlegend: f.legend && specs.length <= 20, legend: legendOf(f, T),
     shapes, annotations, xaxis, yaxis }, PCFG);
 }
-// the vertical spacing of stacked curves: the user's value, or 35 % of the tallest curve (shown as the placeholder)
+// the vertical spacing of stacked curves:
+//  "auto"   35 % of the tallest curve (curves may overlap a little)
+//  "clear"  5 % more than the whole data range (lowest point of any curve to highest of any), so no two curves can ever overlap
+//  "manual" the user's value
 function stackStep(f, series, q) {
-  let auto = 0;
-  for (const { y } of series) if (y.length) auto = Math.max(auto, 0.35 * (arrMax(y) - arrMin(y)));
-  if (q("gap")) q("gap").placeholder = auto ? `自動 (${sig(auto, 3)})` : "自動";
-  if (!f.offset || series.length < 2) return 0;
-  return Number.isFinite(f.gap) && f.gap >= 0 ? f.gap : auto;
+  let auto = 0, lo = Infinity, hi = -Infinity;
+  for (const { y } of series) if (y.length) { const a = arrMin(y), b = arrMax(y); auto = Math.max(auto, 0.35 * (b - a)); lo = Math.min(lo, a); hi = Math.max(hi, b); }
+  const clear = hi > lo ? 1.05 * (hi - lo) : 0, manual = f.gapMode === "manual" && Number.isFinite(f.gap) && f.gap >= 0;
+  const step = !f.offset || series.length < 2 ? 0 : manual ? f.gap : f.gapMode === "clear" ? clear : auto;
+  const gq = q("gap"), sm = q("stackMode");
+  if (sm && document.activeElement !== sm) sm.value = stackModeOf(f);
+  if (gq) { // the field shows the spacing in use; typing a value switches to "manual"
+    gq.placeholder = sig(f.gapMode === "clear" ? clear : auto, 3);
+    if (document.activeElement !== gq) gq.value = !f.offset ? "" : manual ? f.gap : step ? +sig(step, 4) : "";
+    gq.closest("label").classList.toggle("dim", !manual || !f.offset);
+  }
+  return step;
 }
 // reference peak: a dotted line with its name, and a ▼ above the peak in each file
 function drawRefs(f, refs, span, pad, T, traces, shapes, annotations, q) {
@@ -1933,7 +1966,12 @@ $("figAdd").addEventListener("click", () => {
 onGraphs("change", e => {
   const t = e.target, f = figOf(t), all = sortedSpecs();
   if (!f || t.closest("#trendChips")) return; // the peak chips have their own handler
-  if (t.hasAttribute("data-alldiffs")) { f.allDiffs = t.checked; if (!t.checked) f.diffIds = S.diffs.map(d => d.id); }
+  if (t.dataset.sgap) { // one curve's own spacing to the curve below
+    const v = parseFloat(t.value);
+    f.gaps = { ...(f.gaps || {}) };
+    if (Number.isFinite(v)) { f.gaps[t.dataset.sgap] = v; f.offset = true; } else delete f.gaps[t.dataset.sgap];
+    f.yAuto = true;
+  } else if (t.hasAttribute("data-alldiffs")) { f.allDiffs = t.checked; if (!t.checked) f.diffIds = S.diffs.map(d => d.id); }
   else if (t.dataset.item) { // difference graphs: one difference ("d<id>") or measured spectrum ("s<id>")
     const id = +t.dataset.item.slice(1), arr = t.dataset.item[0] === "d" ? f.diffIds : f.specIds, at = arr.indexOf(id);
     if (t.checked && at < 0) arr.push(id);
@@ -1948,7 +1986,8 @@ onGraphs("change", e => {
   } else if (t.dataset.k) {
     const k = t.dataset.k;
     if (FIG_BOOL.includes(k) || k === "zero" || k === "showOpt") { f[k] = t.checked; t.blur(); }
-    else if (k === "gap") { const v = parseFloat(t.value); f.gap = v >= 0 ? v : NaN; t.value = Number.isFinite(f.gap) ? f.gap : ""; f.yAuto = true; }
+    else if (k === "stackMode") { f.offset = t.value !== "none"; if (f.offset) f.gapMode = t.value; f.yAuto = true; t.blur(); }
+    else if (k === "gap") { const v = parseFloat(t.value); f.gap = v >= 0 ? v : NaN; t.value = Number.isFinite(f.gap) ? f.gap : ""; if (Number.isFinite(f.gap)) { f.offset = true; f.gapMode = "manual"; } f.yAuto = true; }
     else if (FIG_SIZE.includes(k)) {
       const v = parseFloat(t.value);
       f[k] = k === "fontSize" ? (v >= 6 && v <= 48 ? v : 12) : v >= 100 && v <= 6000 ? v : NaN;
@@ -1972,6 +2011,7 @@ onGraphs("click", e => {
   const keys = [...box.querySelectorAll(stack ? "[data-srow]" : "[data-row]")].map(r => (stack ? r.dataset.srow : r.dataset.row));
   if (act === "reset") f[field] = [];
   else if (act === "legend") f.stack = byOrder(f.order, keys).map(String);
+  else if (act === "cleargaps") f.gaps = {};
   else {
     const i = keys.indexOf(b.dataset.key), j = act === "up" ? i - 1 : i + 1;
     if (i < 0 || j < 0 || j >= keys.length) return;
@@ -2021,10 +2061,15 @@ S.dfigs = [{ id: 1, ...dfigDefaults(), open: true }]; S.nextDfigId = 2;
 const specById = id => S.specs.find(sp => sp.id === id);
 const diffColor = d => DIFF_COLORS[Math.max(0, S.diffs.indexOf(d)) % DIFF_COLORS.length];
 const dfigTitle = (f, i) => f.title || `差スペクトル ${i + 1}`;
+// a difference is A − α·B − β·C − … (− c): any number of subtracted spectra, each with its own coefficient
+const COEF = "αβγδεζηθικλμ";
+const coefName = j => COEF[j] || `k${j + 1}`;
+const termsOf = d => (Array.isArray(d.terms) && d.terms.length ? d.terms : [{ b: d.b, k: Number.isFinite(d.k) ? d.k : 1 }]);
 function diffName(d) {
-  const A = specById(d.a), B = specById(d.b), k = Number.isFinite(d.k) ? d.k : 1;
   if (d.name) return d.name;
-  return `${A ? A.name : "?"} − ${d.auto ? "k × " : k !== 1 ? `${sig(k, 4)} × ` : ""}${B ? B.name : "?"}${d.auto ? " (k 最適化)" : ""}`;
+  const A = specById(d.a), name = id => specById(id)?.name ?? "?";
+  const parts = termsOf(d).map((t, j) => ` − ${d.auto ? `${coefName(j)}×` : t.k !== 1 ? `${sig(t.k, 4)}×` : ""}${name(t.b)}`).join("");
+  return `${A ? A.name : "?"}${parts}${d.auto ? " (係数最適化)" : ""}`;
 }
 // "17-18.5, 25–27 ; 30~32" → [[17, 18.5], [25, 27], [30, 32]]
 function parseRanges(s) {
@@ -2033,29 +2078,44 @@ function parseRanges(s) {
   return out;
 }
 const fmtRanges = rs => rs.map(([a, b]) => `${sig(a, 6)}–${sig(b, 6)}`).join(", ");
-// the weight k (and, if asked, a constant c) that make A − k·B − c smallest in the least-squares sense over the chosen ranges only,
-// so that the real changes outside them (shifts, new peaks) are not "fitted away"
-function optimizeWeight(x, ya, yb, ranges, withOffset) {
-  let n = 0, sa = 0, sb = 0, sab = 0, sbb = 0, saa = 0;
+// the coefficients (and, if asked, a constant c) that make A − Σ kⱼ·Bⱼ − c smallest in the least-squares sense over the chosen
+// ranges only, so that the real changes outside them (shifts, new peaks) are not "fitted away". Normal equations, solved by
+// Gaussian elimination with partial pivoting.
+function optimizeWeights(x, ya, ybs, ranges, withOffset) {
+  const m = ybs.length, p = m + (withOffset ? 1 : 0), M = Array.from({ length: p }, () => new Float64Array(p)), v = new Float64Array(p);
+  const rows = [];
   for (let i = 0; i < x.length; i++) {
-    if (!Number.isFinite(yb[i]) || !ranges.some(([lo, hi]) => x[i] >= lo && x[i] <= hi)) continue;
-    const a = ya[i], b = yb[i];
-    n++; sa += a; sb += b; sab += a * b; sbb += b * b; saa += a * a;
+    if (!ranges.some(([lo, hi]) => x[i] >= lo && x[i] <= hi) || ybs.some(yb => !Number.isFinite(yb[i]))) continue;
+    const r = ybs.map(yb => yb[i]);
+    if (withOffset) r.push(1);
+    rows.push([r, ya[i]]);
+    for (let a = 0; a < p; a++) { v[a] += r[a] * ya[i]; for (let b = 0; b < p; b++) M[a][b] += r[a] * r[b]; }
   }
-  if (n < 3) return { err: "最適化する範囲にデータ点がほとんどありません (A と B が重なる範囲で指定してください)" };
-  let k, c = 0;
-  if (withOffset) {
-    const vb = sbb - sb * sb / n;
-    if (!(vb > 0)) return { err: "最適化する範囲で B が平らなため、k を決められません" };
-    k = (sab - sa * sb / n) / vb; c = (sa - k * sb) / n;
-  } else {
-    if (!(sbb > 0)) return { err: "最適化する範囲で B が 0 のため、k を決められません" };
-    k = sab / sbb;
+  const n = rows.length;
+  if (n < p + 2) return { err: "最適化する範囲にデータ点がほとんどありません (A と引く成分がすべて重なる範囲で指定してください)" };
+  const scale = Math.max(...M.map((r, a) => Math.abs(r[a]))) || 1;
+  for (let col = 0; col < p; col++) {
+    let piv = col;
+    for (let r = col + 1; r < p; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    if (Math.abs(M[piv][col]) < 1e-12 * scale) return { err: "最適化する範囲で引く成分どうし (または一定のずれ) が区別できず、係数を決められません。範囲を広げるか成分を減らしてください" };
+    [M[col], M[piv]] = [M[piv], M[col]]; [v[col], v[piv]] = [v[piv], v[col]];
+    for (let r = 0; r < p; r++) {
+      if (r === col) continue;
+      const f = M[r][col] / M[col][col];
+      if (!f) continue;
+      for (let c2 = col; c2 < p; c2++) M[r][c2] -= f * M[col][c2];
+      v[r] -= f * v[col];
+    }
   }
-  // root-mean-square residual inside the ranges
-  const ss = saa - 2 * k * sab - 2 * c * sa + k * k * sbb + 2 * k * c * sb + n * c * c;
-  return { k, c, rms: Math.sqrt(Math.max(0, ss) / n), n };
+  const sol = Array.from({ length: p }, (_, a) => v[a] / M[a][a]);
+  let ss = 0;
+  for (const [r, a] of rows) { let e = a; for (let j = 0; j < p; j++) e -= sol[j] * r[j]; ss += e * e; }
+  return { ks: sol.slice(0, m), c: withOffset ? sol[m] : 0, rms: Math.sqrt(ss / n), n };
 }
+const optimizeWeight = (x, ya, yb, ranges, withOffset) => { // one subtracted spectrum
+  const o = optimizeWeights(x, ya, [yb], ranges, withOffset);
+  return o.err ? o : { ...o, k: o.ks[0] };
+};
 // y(x) of a curve at the points xs by straight-line interpolation; NaN outside its range. x may run either way.
 function interpAt(x, y, xs) {
   const n = x.length, asc = x[0] <= x[n - 1];
@@ -2070,67 +2130,86 @@ function interpAt(x, y, xs) {
   }
   return out;
 }
-// A − k × B on A's points where B overlaps, in the given y scale
+// A − Σ kⱼ·Bⱼ − c on A's points where every Bⱼ overlaps, in the given y scale
 function diffCurve(d, mode) {
-  const A = specById(d.a), B = specById(d.b);
-  if (!A || !B) return { err: "元のファイルが閉じられています" };
-  const ca = curveOf(A, mode), cb = curveOf(B, mode);
+  const A = specById(d.a), terms = termsOf(d);
+  if (!A || terms.some(t => !specById(t.b))) return { err: "元のファイルが閉じられています" };
+  const ca = curveOf(A, mode);
   if (ca.err) return { err: `A: ${ca.err}` };
-  if (cb.err) return { err: `B: ${cb.err}` };
-  if (ca.x.length < 2 || cb.x.length < 2) return { err: "データ点が足りません" };
-  const yb = interpAt(cb.x, cb.y, ca.x);
-  let k = Number.isFinite(d.k) ? d.k : 1, c = 0, opt = null;
-  if (d.auto) { // k from the residual in the chosen ranges (in this y scale)
+  if (ca.x.length < 2) return { err: "データ点が足りません" };
+  const ybs = [];
+  for (const [j, t] of terms.entries()) {
+    const cb = curveOf(specById(t.b), mode);
+    if (cb.err) return { err: `${coefName(j)} の成分: ${cb.err}` };
+    if (cb.x.length < 2) return { err: "データ点が足りません" };
+    ybs.push(interpAt(cb.x, cb.y, ca.x));
+  }
+  let ks = terms.map(t => (Number.isFinite(t.k) ? t.k : 1)), c = 0, opt = null;
+  if (d.auto) { // the coefficients from the residual in the chosen ranges (in this y scale)
     const ranges = parseRanges(d.ranges);
     if (!ranges.length) return { err: "最適化する範囲を「17-18.5, 25-27」のように入れてください" };
-    opt = optimizeWeight(ca.x, ca.y, yb, ranges, !!d.offset);
+    opt = optimizeWeights(ca.x, ca.y, ybs, ranges, !!d.offset);
     if (opt.err) return { err: opt.err };
-    ({ k, c } = opt); opt.ranges = ranges;
+    ({ ks, c } = opt); opt.ranges = ranges;
   }
   const x = [], y = [];
-  for (let i = 0; i < ca.x.length; i++) if (Number.isFinite(yb[i])) { x.push(ca.x[i]); y.push(ca.y[i] - k * yb[i] - c); }
-  if (x.length < 2) return { err: "A と B の横軸の範囲が重なっていません" };
-  return { x: Float64Array.from(x), y: Float64Array.from(y), k, c, opt };
+  for (let i = 0; i < ca.x.length; i++) {
+    if (ybs.some(yb => !Number.isFinite(yb[i]))) continue;
+    let v = ca.y[i] - c;
+    for (let j = 0; j < ybs.length; j++) v -= ks[j] * ybs[j][i];
+    x.push(ca.x[i]); y.push(v);
+  }
+  if (x.length < 2) return { err: "A と引く成分の横軸の範囲が重なっていません" };
+  return { x: Float64Array.from(x), y: Float64Array.from(y), ks, k: ks[0], c, opt };
 }
+const fmtCoefs = (c, d) => c.ks.map((k, j) => `${coefName(j)} = ${sig(k, 5)}`).join(", ") + (d.offset ? `, c = ${sig(c.c, 4)}` : "");
 function renderDiffTable() {
   const all = sortedSpecs(), tb = $("diffTable");
-  const sg = S.diffs.map(d => d.id).join(",") + "|" + all.map(sp => `${sp.id}:${sp.name}`).join(",");
+  const sg = S.diffs.map(d => `${d.id}:${termsOf(d).length}`).join(",") + "|" + all.map(sp => `${sp.id}:${sp.name}`).join(",");
   if (tb.dataset.sig !== sg) {
     tb.dataset.sig = sg;
     const opts = cur => all.map(sp => `<option value="${sp.id}" ${sp.id === cur ? "selected" : ""}>${esc(sp.name)}</option>`).join("") +
       (specById(cur) ? "" : '<option value="" selected>(閉じたファイル)</option>');
-    tb.innerHTML = S.diffs.length ? `<thead><tr><th></th><th>名前 (凡例)</th><th>A (引かれる側)</th><th></th><th>k</th><th></th><th>B (引く側)</th><th>計算できる範囲</th><th></th></tr></thead>
-      <tbody>${S.diffs.map(d => `<tr class="drow" data-diff="${d.id}">
+    const termHTML = (d, t, j, n) => `<div class="term" data-ti="${j}"><span class="op">−</span><span class="coef">${coefName(j)}</span>
+        <input type="number" step="any" data-tk="${j}" value="${Number.isFinite(t.k) ? t.k : 1}" class="knum" aria-label="係数 ${coefName(j)}"><span class="op">×</span>
+        <select data-tb="${j}" aria-label="引く成分 ${j + 1}">${opts(t.b)}</select>
+        <button type="button" class="x" data-dact="rmterm" data-ti="${j}" ${n === 1 ? "disabled" : ""} title="この成分を外す" aria-label="成分 ${coefName(j)} を外す">×</button></div>`;
+    tb.innerHTML = S.diffs.length ? `<thead><tr><th></th><th>名前 (凡例)</th><th>A (引かれる側)</th><th>引く成分 (係数 × スペクトル)</th><th>計算できる範囲</th><th></th></tr></thead>
+      <tbody>${S.diffs.map(d => { const terms = termsOf(d); return `<tr class="drow" data-diff="${d.id}">
         <td><span class="sw2" style="background:${diffColor(d)}"></span></td>
         <td><input type="text" data-dk="name" value="${esc(d.name)}" autocomplete="off" aria-label="差スペクトルの名前"></td>
-        <td><select data-dk="a" aria-label="A (引かれる側)">${opts(d.a)}</select></td><td class="op">−</td>
-        <td><input type="number" step="any" data-dk="k" value="${d.k}" class="knum" aria-label="倍率 k"></td><td class="op">×</td>
-        <td><select data-dk="b" aria-label="B (引く側)">${opts(d.b)}</select></td>
+        <td><select data-dk="a" aria-label="A (引かれる側)">${opts(d.a)}</select></td>
+        <td class="terms">${terms.map((t, j) => termHTML(d, t, j, terms.length)).join("")}
+          <button type="button" class="linkish" data-dact="addterm">＋ 引く成分を追加</button></td>
         <td class="dstat"></td>
-        <td class="acts"><button type="button" data-dact="swap" title="A と B を入れ替える">⇄ 入れ替え</button><button type="button" class="danger" data-dact="del">削除</button></td></tr>
-        <tr class="optrow" data-diff="${d.id}"><td></td><td colspan="8"><div class="optbox">
-          <label class="c"><input type="checkbox" data-dk="auto" ${d.auto ? "checked" : ""}>残差が最小になるように k を決める</label>
+        <td class="acts"><button type="button" data-dact="swap" title="A と 1 つ目の成分を入れ替える">⇄ 入れ替え</button><button type="button" class="danger" data-dact="del">削除</button></td></tr>
+        <tr class="optrow" data-diff="${d.id}"><td></td><td colspan="5"><div class="optbox">
+          <label class="c"><input type="checkbox" data-dk="auto" ${d.auto ? "checked" : ""}>残差が最小になるように係数を決める</label>
           <label class="f optranges">最小にする範囲 (横軸)<input type="text" data-dk="ranges" value="${esc(d.ranges || "")}" placeholder="例: 17-18.5, 25-27" autocomplete="off"></label>
-          <label class="c"><input type="checkbox" data-dk="offset" ${d.offset ? "checked" : ""}>一定のずれ c も合わせる (A − k×B − c)</label>
-          <span class="optres"></span></div></td></tr>`).join("")}</tbody>`
+          <label class="c"><input type="checkbox" data-dk="offset" ${d.offset ? "checked" : ""}>一定のずれ c も合わせる (… − c)</label>
+          <span class="optres"></span></div></td></tr>`; }).join("")}</tbody>`
       : '<tbody><tr><td class="hint">まだ差スペクトルがありません。「＋ 差スペクトルを追加」で作れます。</td></tr></tbody>';
   }
   for (const d of S.diffs) { // default name as the placeholder, and where it can be computed (on the raw data)
     const tr = tb.querySelector(`tr.drow[data-diff="${d.id}"]`), orow = tb.querySelector(`tr.optrow[data-diff="${d.id}"]`);
     if (!tr) continue;
     tr.querySelector('[data-dk="name"]').placeholder = diffName({ ...d, name: "" });
-    const c = diffCurve(d, "raw"), st = tr.querySelector(".dstat"), kin = tr.querySelector('[data-dk="k"]');
+    const c = diffCurve(d, "raw"), st = tr.querySelector(".dstat");
     const ov = diffCurve({ ...d, auto: false }, "raw"); // the overlap, whatever happens with the optimization
     st.textContent = ov.err || `${sig(Math.min(ov.x[0], ov.x[ov.x.length - 1]), 5)} – ${sig(Math.max(ov.x[0], ov.x[ov.x.length - 1]), 5)} ${UNIT(specById(d.a)?.kind)} (${ov.x.length} 点)`;
     st.classList.toggle("warn", !!ov.err);
-    // k: typed by hand, or the optimized value (shown for the raw data; each graph optimizes in its own y scale)
-    kin.disabled = !!d.auto;
-    if (d.auto && !c.err) kin.value = sig(c.k, 6);
-    else if (!d.auto && document.activeElement !== kin) kin.value = d.k;
+    // coefficients: typed by hand, or the optimized values (shown for the raw data; each graph optimizes in its own y scale)
+    termsOf(d).forEach((t, j) => {
+      const kin = tr.querySelector(`[data-tk="${j}"]`);
+      if (!kin) return;
+      kin.disabled = !!d.auto;
+      if (d.auto && !c.err) kin.value = sig(c.ks[j], 6);
+      else if (!d.auto && document.activeElement !== kin) kin.value = Number.isFinite(t.k) ? t.k : 1;
+    });
     orow.querySelector('[data-dk="ranges"]').disabled = !d.auto; orow.querySelector('[data-dk="offset"]').disabled = !d.auto;
     const res = orow.querySelector(".optres");
     res.textContent = !d.auto ? "" : c.err ? c.err
-      : `生データでの結果: k = ${sig(c.k, 5)}${d.offset ? `, c = ${sig(c.c, 4)}` : ""} · 範囲内の残差 (RMS) ${sig(c.opt.rms, 3)} · ${c.opt.n} 点 · ${fmtRanges(c.opt.ranges)}`;
+      : `生データでの結果: ${fmtCoefs(c, d)} · 範囲内の残差 (RMS) ${sig(c.opt.rms, 3)} · ${c.opt.n} 点 · ${fmtRanges(c.opt.ranges)}`;
     res.classList.toggle("warn", !!(d.auto && c.err));
   }
 }
@@ -2190,23 +2269,23 @@ function renderDiffFigure(f, i, all) {
   const series = items.map(it => {
     const c = it.d ? diffCurve(it.d, f.mode) : curveOf(it.sp, f.mode);
     if (c.err) { skipped.push(`${it.label} (${c.err})`); return null; }
-    return { ...it, x: c.x, y: c.y, opt: c.opt, kk: c.k, cc: c.c };
+    return { ...it, x: c.x, y: c.y, opt: c.opt, ks: c.ks, cc: c.c };
   }).filter(Boolean);
   plotDiv.hidden = !series.length; empty.hidden = !!series.length;
   empty.textContent = items.length ? "表示できるものがありません。下の注意を見てください。"
     : S.diffs.length ? "グラフに載せる差スペクトルかスペクトルを選んでください。" : "上の表で差スペクトルを作ってください。";
   if (skipped.length) warns.push(`表示できないもの: ${skipped.join(", ")}`);
   // the optimized weights, in this graph's y scale
-  for (const s of series) if (s.opt) infos.push(`${f.names[s.key] || s.label}: k = ${sig(s.kk, 5)}${s.d.offset ? `, c = ${sig(s.cc, 4)}` : ""} (${fmtRanges(s.opt.ranges)} の残差 RMS ${sig(s.opt.rms, 3)} で最小)。`);
+  for (const s of series) if (s.opt) infos.push(`${f.names[s.key] || s.label}: ${fmtCoefs({ ks: s.ks, c: s.cc }, s.d)} (${fmtRanges(s.opt.ranges)} の残差 RMS ${sig(s.opt.rms, 3)} で最小)。`);
   if (!series.length) { Plotly.purge(plotDiv); say(); return; }
   const sp0 = series.find(s => s.sp)?.sp || specById(series[0].d.a), kind0 = sp0?.kind || "generic";
   const onlyDiff = series.every(s => s.d), yBase = (onlyDiff ? "Δ " : "") + (MODE_Y[f.mode] || "Intensity");
   const step = stackStep(f, series, q);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   const rank = new Map(byOrder(f.order, series.map(s => s.key)).map((k, j) => [k, j + 1]));
-  const level = stackLevels(f, series.map(s => s.key));
+  const level = stackOffsets(f, series.map(s => s.key), step); fillGapHints(card, step);
   const traces = series.map(s => {
-    s.off = level.get(s.key) * step;
+    s.off = level.get(s.key);
     const ys = Float64Array.from(s.y, v => v + s.off), xa = s.x[0], xb = s.x[s.x.length - 1];
     x0 = Math.min(x0, xa, xb); x1 = Math.max(x1, xa, xb); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys));
     if (s.d && f.zero) { y0 = Math.min(y0, s.off); y1 = Math.max(y1, s.off); }
@@ -2224,8 +2303,8 @@ function renderDiffFigure(f, i, all) {
   q("xTitle").placeholder = xlabelOf(kind0); q("yTitle").placeholder = yDef;
   if (!card.contains(document.activeElement)) { // never overwrite a field being edited
     FIG_NUM.forEach(k => { q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
-    [...FIG_BOOL, "zero", "showOpt"].forEach(k => { q(k).checked = !!f[k]; });
   }
+  [...FIG_BOOL, "zero", "showOpt"].forEach(k => { q(k).checked = !!f[k]; });
   const T = figText(f);
   const xaxis = ovAxis(f.xTitle || xlabelOf(kind0), f.xMin, f.xMax, f.xStep, xReversed(f, sp0), f.grid, m => warns.push(m), T);
   const yaxis = ovAxis(f.yTitle || yDef, f.yMin, f.yMax, f.yStep, false, f.grid, m => warns.push(m), T);
@@ -2255,35 +2334,47 @@ function renderDiffFigure(f, i, all) {
 $("diffAdd").addEventListener("click", () => {
   const all = sortedSpecs();
   if (!all.length) return;
-  // a new difference starts as (2nd file) − (1st file); pick the files in its row
-  S.diffs.push({ id: S.nextDiffId++, a: all[Math.min(1, all.length - 1)].id, b: all[0].id, k: 1, name: "" });
+  // a new difference starts as (2nd file) − 1 × (1st file); pick the files and add more subtracted spectra in its row
+  S.diffs.push({ id: S.nextDiffId++, a: all[Math.min(1, all.length - 1)].id, terms: [{ b: all[0].id, k: 1 }], name: "", auto: false, ranges: "", offset: false });
   renderDiff();
-  [...$("diffTable").querySelectorAll("tr.drow select")].at(-2)?.focus();
+  [...$("diffTable").querySelectorAll("tr.drow")].at(-1)?.querySelector('[data-dk="a"]')?.focus();
 });
 $("diffTable").addEventListener("change", e => {
-  const t = e.target, tr = t.closest("[data-diff]"), d = tr && S.diffs.find(x => x.id === +tr.dataset.diff), k = t.dataset.dk;
-  if (!d || !k) return;
-  if (k === "name") d.name = t.value.trim();
-  else if (k === "k") { const v = parseFloat(t.value); d.k = Number.isFinite(v) ? v : 1; t.value = d.k; }
+  const t = e.target, tr = t.closest("[data-diff]"), d = tr && S.diffs.find(x => x.id === +tr.dataset.diff);
+  if (!d) return;
+  d.terms = termsOf(d).map(x => ({ ...x }));
+  const k = t.dataset.dk;
+  if (t.dataset.tk != null) { const v = parseFloat(t.value); d.terms[+t.dataset.tk].k = Number.isFinite(v) ? v : 1; t.value = d.terms[+t.dataset.tk].k; }
+  else if (t.dataset.tb != null) d.terms[+t.dataset.tb].b = +t.value;
+  else if (k === "name") d.name = t.value.trim();
   else if (k === "ranges") d.ranges = t.value.trim();
   else if (k === "offset") d.offset = t.checked;
   else if (k === "auto") {
-    if (!t.checked) { const c = diffCurve(d, "raw"); if (!c.err) d.k = +sig(c.k, 6); } // turning it off keeps the last optimized k to adjust by hand
+    if (!t.checked) { const c = diffCurve(d, "raw"); if (!c.err) d.terms.forEach((x, j) => { x.k = +sig(c.ks[j], 6); }); } // keep the last optimized values to adjust by hand
     d.auto = t.checked;
     if (d.auto && !d.ranges) setTimeout(() => $("diffTable").querySelector(`tr.optrow[data-diff="${d.id}"] [data-dk="ranges"]`)?.focus(), 0);
-  } else d[k] = +t.value;
+  } else if (k === "a") d.a = +t.value;
+  else return;
   renderDiff();
 });
 $("diffTable").addEventListener("click", e => {
   const b = e.target.closest("[data-dact]"), tr = b?.closest("[data-diff]"), d = tr && S.diffs.find(x => x.id === +tr.dataset.diff);
   if (!d) return;
-  if (b.dataset.dact === "swap") [d.a, d.b] = [d.b, d.a];
-  if (b.dataset.dact === "del") {
+  d.terms = termsOf(d).map(x => ({ ...x }));
+  const act = b.dataset.dact;
+  if (act === "swap") [d.a, d.terms[0].b] = [d.terms[0].b, d.a];
+  if (act === "addterm") { // next file not used yet in this difference
+    const used = new Set([d.a, ...d.terms.map(x => x.b)]), all = sortedSpecs();
+    d.terms.push({ b: (all.find(sp => !used.has(sp.id)) || all[0]).id, k: 1 });
+  }
+  if (act === "rmterm" && d.terms.length > 1) d.terms.splice(+b.dataset.ti, 1);
+  if (act === "del") {
     S.diffs.splice(S.diffs.indexOf(d), 1);
     S.dfigs.forEach(f => { f.diffIds = f.diffIds.filter(id => id !== d.id); delete f.names[`d${d.id}`]; });
   }
   $("diffTable").dataset.sig = "";
   renderDiff();
+  if (act === "addterm") $("diffTable").querySelector(`tr.drow[data-diff="${d.id}"] .term:last-of-type select`)?.focus();
 });
 $("viewDiff").querySelector(".layoutbar").addEventListener("click", e => {
   const b = e.target.closest("button[data-dcols]");
@@ -2886,6 +2977,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     f.fontSize = fontOf(f);
     f.order = Array.isArray(o.order) ? o.order.map(String) : [];
     f.stack = Array.isArray(o.stack) ? o.stack.map(String) : [];
+    f.gaps = Object.fromEntries(Object.entries(o.gaps && typeof o.gaps === "object" ? o.gaps : {}).filter(([, v]) => Number.isFinite(v)));
     f.gap = numOr(o.gap);
     f.refLabel = typeof o.refLabel === "string" ? o.refLabel : "";
     if (!REF_STYLES.some(([v]) => v === f.refStyle)) f.refStyle = "all";
@@ -2893,6 +2985,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
     if (f.expMode !== "relayout") f.expMode = "scale";
     if (!X_DIRS.some(([v]) => v === f.xDir)) f.xDir = "auto";
+    if (!["clear", "manual"].includes(f.gapMode)) f.gapMode = Number.isFinite(f.gap) ? "manual" : "auto"; // older files: a typed spacing meant "manual"
     return f;
   };
   S.figs = figs.map((o, i) => ({ ...revive(o, i, figDefaults), samples: Array.isArray(o.samples) ? o.samples : null }));
@@ -2901,7 +2994,9 @@ async function restoreProject(P, say, { refit = true } = {}) {
   // difference spectra and their graphs
   S.diffs = (Array.isArray(P.diffs) ? P.diffs : []).filter(d => d && Number.isFinite(+d.id))
     .map(d => ({ id: +d.id, a: +d.a, b: +d.b, k: Number.isFinite(+d.k) && d.k !== null && d.k !== "" ? +d.k : 1, name: typeof d.name === "string" ? d.name : "",
-      auto: !!d.auto, ranges: typeof d.ranges === "string" ? d.ranges : "", offset: !!d.offset }));
+      auto: !!d.auto, ranges: typeof d.ranges === "string" ? d.ranges : "", offset: !!d.offset,
+      // subtracted spectra: earlier versions had one (b, k)
+      terms: (Array.isArray(d.terms) && d.terms.length ? d.terms : [{ b: d.b, k: d.k }]).map(t => ({ b: +t.b, k: Number.isFinite(+t.k) && t.k !== null && t.k !== "" ? +t.k : 1 })) }));
   S.nextDiffId = maxOf(S.diffs, d => d.id) + 1;
   const dfs = Array.isArray(P.dfigs) && P.dfigs.length ? P.dfigs : [{ id: 1, open: true }];
   const ids = v => (Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : []);
