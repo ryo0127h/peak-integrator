@@ -343,6 +343,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
     </div>
     <div class="count"><span id="projState" class="projstate"></span> <span id="count"></span></div>
     <div class="hdr-actions">
+      <button id="xlsxBtn" type="button" title="全ファイル・比較・差スペクトルを 1 つの Excel ファイルに出力">Excel に出力</button>
       <button id="projSaveTop" type="button" title="プロジェクトをこのパソコンに保存 (Ctrl+S)">保存</button>
       <button id="projBtn" type="button" class="acct"><span class="lockdot" id="projDot" aria-hidden="true"></span>プロジェクト</button>
       <button id="openBtn" type="button">ファイルを追加 (.ras / .csv / .txt)</button>
@@ -2939,6 +2940,338 @@ async function copyRich() {
   }
 }
 
+/* ---------- Excel export: everything in one workbook ---------- */
+// Sheets: 概要 (summary and legend) · one sheet per file · 比較 · 差スペクトル. Values this app computed (fits, baselines,
+// normalizations, ratios, differences) sit under a light-blue header and carry a "how it was calculated" line; measured or
+// entered values sit under a grey header. Whatever Excel can recompute is written as a formula (peak curves from the fitted
+// parameters, fit curve, residual, areas, ratios, normalizations, differences, and the comparison sheet points at the file
+// sheets), so each step can be followed in the formula bar. Font: Yu Gothic throughout. ExcelJS loads only when a workbook is made.
+const EXCELJS = { src: "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js", sri: "sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz" };
+let excelP = null;
+function loadExcelJS() {
+  return (excelP ||= new Promise((res, rej) => {
+    if (window.ExcelJS) { res(window.ExcelJS); return; }
+    const s = document.createElement("script");
+    Object.assign(s, { src: EXCELJS.src, integrity: EXCELJS.sri, crossOrigin: "anonymous" });
+    s.onload = () => (window.ExcelJS ? res(window.ExcelJS) : rej(new Error("load")));
+    s.onerror = () => { excelP = null; rej(new Error("load")); };
+    document.head.appendChild(s);
+  }));
+}
+const XL = {
+  font: "游ゴシック", size: 10,
+  head: "FFF2F2F2",   // measured / entered values
+  calc: "FFDDEBF7",   // values calculated by this app
+  line: "FFBFBFBF", note: "FF595959",
+};
+const xlFont = (o = {}) => ({ name: XL.font, size: XL.size, ...o });
+const xlNum = v => (typeof v === "number" ? (Number.isFinite(v) ? v : null) : v);
+// a cell value: a plain value, or { f: formula without "=", v: its value now } so Excel shows it before recalculating
+const xlVal = v => (v && typeof v === "object" && "f" in v ? { formula: v.f, result: xlNum(v.v) ?? undefined } : xlNum(v));
+const colL = n => { let s = ""; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+const A1 = (c, r, abs) => (abs ? `$${colL(c)}$${r}` : `${colL(c)}${r}`);
+const sheetRef = (ws, addr) => `'${ws.name.replace(/'/g, "''")}'!${addr}`;
+// a sheet name: at most 31 characters, none of : \ / ? * [ ], unique in the workbook
+function sheetName(wb, base) {
+  let s = String(base).replace(/[:\\/?*[\]]/g, "_").slice(0, 31) || "Sheet";
+  for (let i = 2; wb.getWorksheet(s); i++) s = `${String(base).replace(/[:\\/?*[\]]/g, "_").slice(0, 27)} (${i})`;
+  return s;
+}
+// a sheet writer that keeps track of the next free row
+function xlSheet(wb, name) {
+  const ws = wb.addWorksheet(sheetName(wb, name), { views: [{ showGridLines: false }] });
+  ws.properties.defaultRowHeight = 16;
+  const W = { ws, r: 1, widths: [] };
+  W.width = (c, w) => { W.widths[c] = Math.max(W.widths[c] || 8, Math.min(60, w)); };
+  W.title = (text, size = 14, col = 1) => { const c = ws.getCell(W.r, col); c.value = text; c.font = xlFont({ size, bold: true }); W.r += size > 12 ? 2 : 1; };
+  W.note = (text, col = 1) => { const c = ws.getCell(W.r, col); c.value = text; c.font = xlFont({ size: 9, color: { argb: XL.note } }); W.r++; };
+  W.gap = (n = 1) => { W.r += n; };
+  // label : value lines; returns the address of each value cell
+  W.pairs = (rows, col = 1) => rows.map(([k, v, calc]) => {
+    const a = ws.getCell(W.r, col), b = ws.getCell(W.r, col + 1);
+    a.value = k; a.font = xlFont({ bold: true }); a.fill = { type: "pattern", pattern: "solid", fgColor: { argb: calc ? XL.calc : XL.head } };
+    b.value = xlVal(v); b.font = xlFont();
+    W.width(col, String(k).length * 2 + 2); W.width(col + 1, Math.min(60, String(v?.v ?? v ?? "").length * 1.6 + 2));
+    return A1(col + 1, W.r++);
+  });
+  // a table: cols = [{ h: header, how: what it is / how it was calculated, calc: computed by this app, fmt }], rows = arrays of values
+  // (or { f, v } formulas). Header on W.r, the "how" line under it, data from W.r + 2.
+  W.table = (cols, rows, col = 1) => {
+    const top = W.r;
+    cols.forEach((cd, j) => {
+      const h = ws.getCell(top, col + j), n = ws.getCell(top + 1, col + j), fill = { type: "pattern", pattern: "solid", fgColor: { argb: cd.calc ? XL.calc : XL.head } };
+      h.value = cd.h; h.font = xlFont({ bold: true }); h.fill = fill; h.alignment = { vertical: "middle", wrapText: true };
+      n.value = cd.how ?? (cd.calc ? "計算値" : "測定値・入力値"); n.font = xlFont({ size: 8, color: { argb: XL.note } }); n.fill = fill;
+      n.alignment = { vertical: "top", wrapText: true }; n.border = { bottom: { style: "thin", color: { argb: XL.line } } };
+      W.width(col + j, Math.max(String(cd.h).length * 1.8 + 2, 11));
+    });
+    ws.getRow(top + 1).height = 46;
+    rows.forEach((row, i) => row.forEach((v, j) => {
+      const c = ws.getCell(top + 2 + i, col + j);
+      c.value = xlVal(v); c.font = xlFont();
+      if (cols[j]?.fmt) c.numFmt = cols[j].fmt;
+      if (typeof v === "string") W.width(col + j, v.length * 1.6 + 2);
+    }));
+    W.r = top + 2 + rows.length + 1;
+    return top + 2; // first data row
+  };
+  W.finish = () => { W.widths.forEach((w, c) => { if (w) ws.getColumn(c).width = w; }); };
+  return W;
+}
+const blText = st => (st.bl === "als" ? `ALS (λ = 10^${st.lam}, p = ${st.p})` : st.bl === "linear" ? "直線 (ピークと同時にフィット)" : "なし");
+const modeText = m => ({ raw: "生データ", base: "ベースラインを引いた強度", area: "基準ピークの面積で規格化", height: "基準ピークの高さで規格化" }[m] || m);
+const META_KEYS = /^(FILE_SAMPLE|FILE_COMMENT|FILE_MEMO|HW_XG_TARGET_NAME|HW_XG_WAVE_LENGTH_ALPHA1|MEAS_SCAN_SPEED|MEAS_SCAN_STEP|MEAS_SCAN_START_TIME)$|^(sample|title|date|comment)/i;
+const VALUE_ONLY = "値 (Excel の式では再現できない計算のため数値)";
+// one file: conditions, the fitted peaks and every curve point by point. Returns the addresses the comparison sheet points at.
+function xlFileSheet(wb, sp) {
+  const F = sp.fit, W = xlSheet(wb, `個別_${sp.name}`), u = UNIT(sp.kind), ref = F?.peaks.find(p => p.id === sp.refId);
+  const out = { ws: W.ws, peaks: new Map(), r2: null };
+  W.title(sp.name);
+  const meta = Object.entries(sp.meta || {}).filter(([k, v]) => META_KEYS.test(k) && String(v).trim()).slice(0, 12);
+  const info = [
+    ["種類", sp.kind === "xrd" ? "XRD" : sp.kind === "ir" ? "IR" : "その他"],
+    ["横軸の範囲 (解析に使った範囲)", `${sig(sp.st.xmin, 6)} – ${sig(sp.st.xmax, 6)} ${u}`],
+    ["ベースライン", blText(sp.st)],
+    ["ピーク関数", MODEL_LABEL[sp.st.model] || sp.st.model],
+    ["強度の符号を反転", sp.st.invert ? "する" : "しない"],
+    [axisTitle(), ptText(sp) || "(未割り当て)"],
+    ["フィット", F ? `済み (${F.iters} 回反復)` : "未フィット"],
+  ];
+  if (F) info.push(["決定係数 R²", F.r2, true]);
+  const addrs = W.pairs([...info, ...meta.map(([k, v]) => [`測定情報: ${k}`, v])]);
+  if (F) out.r2 = sheetRef(W.ws, addrs[info.length - 1]);
+  W.gap();
+  if (!F) {
+    W.title("スペクトルのデータ (1 点ずつ)", 11);
+    W.note("このファイルはフィットしていないため、測定値だけを出力しています。");
+    const { x, y } = working(sp.st, sp);
+    W.table([{ h: `横軸 (${u || "x"})`, how: "測定値 (解析範囲)" }, { h: "強度", how: "測定値" }], Array.from(x, (v, i) => [v, y[i]]));
+    W.finish(); return out;
+  }
+  // where everything goes: the peak table, then the data table below it (both positions are needed by each other's formulas)
+  const nP = F.peaks.length, n = F.x.length, norm = !!(ref && ref.area > 0);
+  const pkTitle = W.r, pkFirst = pkTitle + 1 + 2, pkLast = pkFirst + nP - 1, pkSum = pkLast + 1;
+  const dTitle = pkSum + 2, dFirst = dTitle + 1 + 2, dLast = dFirst + n - 1;
+  // peak table columns
+  const P = { no: 1, name: 2, c: 3, ec: 4, w: 5, ew: 6, h: 7, eh: 8, eta: 9, area: 10, earea: 11, pct: 12, inr: 13, ratio: 14, eratio: 15, ref: 16 };
+  // data table columns
+  const D = { x: 1, y: 2, bl: 3, fit: 4, res: 5, sub: 6 };
+  let dc = 7;
+  if (norm) { D.na = dc++; D.nh = dc++; }
+  const pk0 = dc; // first peak curve column
+  const refRow = norm || ref ? pkFirst + F.peaks.indexOf(ref) : null;
+  const pr = (k, row, abs = true) => A1(P[k], row, abs);
+  const KGf = "SQRT(PI()/(4*LN(2)))";
+  W.title("ピーク (フィット結果)", 11);
+  const pkCols = [
+    { h: "No.", how: "番号" }, { h: "名前", how: "ピークの名前" },
+    { h: `中心 c (${u})`, how: `フィットで決めた中心位置。${VALUE_ONLY}`, calc: true }, { h: "中心 ±", how: "標準誤差 (共分散行列から)", calc: true },
+    { h: `FWHM w (${u})`, how: `半値全幅 (フィット)。${VALUE_ONLY}`, calc: true }, { h: "FWHM ±", how: "標準誤差", calc: true },
+    { h: "高さ h", how: `ピークの高さ (フィット)。${VALUE_ONLY}`, calc: true }, { h: "高さ ±", how: "標準誤差", calc: true },
+    { h: "η", how: sp.st.model === "pvoigt" ? "Lorentz 成分の割合 (フィット)" : `固定値 (${sp.st.model === "gauss" ? "Gauss: 0" : "Lorentz: 1"})`, calc: true },
+    { h: "面積", how: `【式】h × w × (η × π/2 + (1 − η) × √(π / (4 ln2)))  (関数の −∞〜∞ の積分)`, calc: true },
+    { h: "面積 ±", how: "誤差伝播 (共分散を含む)。数値", calc: true },
+    { h: "面積 %", how: "【式】面積 ÷ 面積の合計 × 100", calc: true },
+    { h: "範囲内の面積", how: "【式】下のデータ表のピーク曲線を台形公式で積分 (解析範囲だけ)", calc: true },
+    { h: "基準との面積比", how: ref ? `【式】面積 ÷ 基準ピーク (${peakLabel(sp, ref.id)}) の面積` : "基準ピークなし", calc: true },
+    { h: "面積比 ±", how: "誤差伝播 (共分散を含む)。数値", calc: true }, { h: "基準", how: "基準ピーク (面積 = 1)" },
+  ];
+  const pkRows = F.peaks.map((p, k) => {
+    const r = pkFirst + k, rat = ref ? ratioOf(p, ref, F) : null, col = colL(pk0 + k);
+    out.peaks.set(p.id, { area: sheetRef(W.ws, pr("area", r, false)), earea: sheetRef(W.ws, pr("earea", r, false)), pct: sheetRef(W.ws, pr("pct", r, false)),
+      ratio: ref ? sheetRef(W.ws, pr("ratio", r, false)) : null, eratio: ref ? sheetRef(W.ws, pr("eratio", r, false)) : null, c: sheetRef(W.ws, pr("c", r, false)) });
+    return [peakNo(sp, p.id), peakName(sp, p.id), p.c, p.ec, p.w, p.ew, p.h, p.eh, p.eta,
+      { f: `${pr("h", r, false)}*${pr("w", r, false)}*(${pr("eta", r, false)}*PI()/2+(1-${pr("eta", r, false)})*${KGf})`, v: p.area }, p.areaErr,
+      { f: `${pr("area", r, false)}/${pr("area", pkSum)}*100`, v: 100 * p.area / F.sum },
+      { f: `SUMPRODUCT(${colL(D.x)}${dFirst + 1}:${colL(D.x)}${dLast}-${colL(D.x)}${dFirst}:${colL(D.x)}${dLast - 1},${col}${dFirst + 1}:${col}${dLast}+${col}${dFirst}:${col}${dLast - 1})/2`, v: p.inRange },
+      ref ? { f: `${pr("area", r, false)}/${pr("area", refRow)}`, v: rat.r } : "", rat ? rat.e : "", p.id === sp.refId ? "基準" : ""];
+  });
+  pkRows.push(["合計", "", "", "", "", "", "", "", "", { f: `SUM(${pr("area", pkFirst, false)}:${pr("area", pkLast, false)})`, v: F.sum }, "",
+    { f: `SUM(${pr("pct", pkFirst, false)}:${pr("pct", pkLast, false)})`, v: 100 }, "", "", "", ""]);
+  W.table(pkCols, pkRows);
+  W.title("スペクトルのデータ (1 点ずつ)", 11);
+  const peakF = (k, row) => { // pseudo-Voigt: h·(η/(1+4u²) + (1−η)·exp(−4 ln2·u²)), u = (x − c)/w, with the parameters from the peak table
+    const r = pkFirst + k, u = `((${A1(D.x, row)}-${pr("c", r)})/${pr("w", r)})`;
+    return `${pr("h", r)}*(${pr("eta", r)}/(1+4*${u}^2)+(1-${pr("eta", r)})*EXP(-4*LN(2)*${u}^2))`;
+  };
+  const dCols = [
+    { h: `横軸 x (${u || "x"})`, how: "測定値 (解析範囲)" }, { h: "強度 y", how: sp.st.invert ? "測定値 (符号を反転)" : "測定値 (生データ)" },
+    { h: "ベースライン", how: `${blText(sp.st)}。${VALUE_ONLY}`, calc: true },
+    { h: "フィット曲線", how: "【式】ベースライン + 右のピーク曲線すべての和", calc: true },
+    { h: "残差", how: "【式】強度 y − フィット曲線", calc: true },
+    { h: "ベースライン除去後", how: "【式】強度 y − ベースライン", calc: true },
+    ...(norm ? [{ h: "面積で規格化", how: `【式】(強度 y − ベースライン) ÷ 基準ピークの面積 (ピーク表)`, calc: true },
+      { h: "高さで規格化", how: `【式】(強度 y − ベースライン) ÷ 基準ピークの高さ h (ピーク表)`, calc: true }] : []),
+    ...F.peaks.map(p => ({ h: `ピーク ${peakLabel(sp, p.id)}`, how: `【式】擬Voigt: h·(η/(1+4u²) + (1−η)·exp(−4ln2·u²))、u = (x − c)/w。h, c, w, η はピーク表の値`, calc: true })),
+  ];
+  const dRows = Array.from(F.x, (x, i) => {
+    const row = dFirst + i, y = A1(D.y, row), bl = A1(D.bl, row), sub = F.y[i] - F.baseline[i];
+    return [x, F.y[i], F.baseline[i],
+      { f: `${bl}+SUM(${A1(pk0, row)}:${A1(pk0 + nP - 1, row)})`, v: F.yfit[i] },
+      { f: `${y}-${A1(D.fit, row)}`, v: F.resid[i] },
+      { f: `${y}-${bl}`, v: sub },
+      ...(norm ? [{ f: `${A1(D.sub, row)}/${pr("area", refRow)}`, v: sub / ref.area }, { f: `${A1(D.sub, row)}/${pr("h", refRow)}`, v: sub / ref.h }] : []),
+      ...F.peaks.map((p, k) => ({ f: peakF(k, row), v: p.comp[i] }))];
+  });
+  W.table(dCols, dRows);
+  W.finish();
+  return out;
+}
+// the comparison: one row per file and one column per peak (matched across files); the values point at the file sheets
+function xlCompareSheet(wb, refs) {
+  const { fitted, groups } = compareModel(), W = xlSheet(wb, "比較");
+  W.title("全データ比較");
+  W.pairs([
+    ["フィット済みのファイル", `${fitted.length} / ${S.specs.length}`],
+    ["ピーク対応の許容幅 (±)", +$("gtol").value],
+    ["横軸", S.axis ? axisTitle() : "未設定"],
+    ["共通の基準ピーク", S.gref.on ? (S.gref.mode === "pos" ? `${S.gref.name || "(名前なし)"} · ${sig(S.gref.pos, 6)} ± ${sig(S.gref.tol, 3)}` : `各ファイルの最大ピーク (${S.gref.mode === "maxArea" ? "面積" : "高さ"})`) : "なし"],
+  ]);
+  W.note("ピークの列: 各ファイルのピークを中心位置で対応づけてまとめたもの (中心の差が許容幅か FWHM の半分以内なら同じピーク)。検出されなかったピークは 0 (式ではなく数値) としています。");
+  W.note("数値のセルは、各ファイルのシートのピーク表を参照する式です。セルを選ぶと、どのシートのどのセルかを確認できます。");
+  W.gap();
+  if (!fitted.length) { W.note("フィット済みのファイルがないため、比較表はありません。"); W.finish(); return; }
+  const base = [{ h: "ファイル", how: "ファイル名" }, { h: axisTitle(), how: "割り当てた横軸の値" },
+    { h: "R²", how: "【参照】各ファイルのシートの決定係数", calc: true }, { h: "基準ピーク位置", how: "【参照】基準ピークの中心", calc: true }];
+  const link = (addr, v) => (addr ? { f: addr, v } : v);
+  for (const [qty, how, key, ekey] of [["area", "【参照】各ファイルのシートの「面積」", "area", "earea"], ["pct", "【参照】各ファイルのシートの「面積 %」", "pct", null],
+    ["ratio", "【参照】各ファイルのシートの「基準との面積比」", "ratio", "eratio"]]) {
+    W.title(`${QTY_LABEL[qty]} (計算値)`, 11);
+    const cols = [...base, ...groups.flatMap(g => [{ h: groupLabel(g), how, calc: true }, { h: "±", how: ekey ? "【参照】誤差" : "誤差 (面積 ± から換算した数値)", calc: true }])];
+    const rows = fitted.map(sp => {
+      const R = refs.get(sp.id), ref = sp.fit.peaks.find(p => p.id === sp.refId);
+      return [sp.name, ptOf(sp) && S.axis?.kind === "num" ? +ptOf(sp).v : ptText(sp), link(R?.r2, sp.fit.r2), ref ? link(R?.peaks.get(ref.id)?.c, ref.c) : "",
+        ...groups.flatMap(g => {
+          const p = g.map.get(sp.id), q = p ? qtyOf(sp, p, qty) : { v: 0, e: 0 };
+          if (!q) return ["", ""];
+          if (!p) return [0, 0];
+          const a = R?.peaks.get(p.id);
+          return [link(a?.[key], q.v), ekey ? link(a?.[ekey], q.e) : q.e];
+        })];
+    });
+    W.table(cols, rows);
+  }
+  W.title("全ピークの一覧 (縦長形式)", 11);
+  const cols = [{ h: "ファイル", how: "" }, { h: axisTitle(), how: "" }, { h: "ピーク列", how: "対応づけた列の平均中心", calc: true }, { h: "名前", how: "" },
+    { h: "中心", calc: true, how: "【参照】ピーク表" }, { h: "FWHM", calc: true, how: "フィット" }, { h: "η", calc: true, how: "フィット" },
+    { h: "面積", calc: true, how: "【参照】ピーク表の面積" }, { h: "面積 ±", calc: true, how: "【参照】" }, { h: "面積 %", calc: true, how: "【参照】" },
+    { h: "基準との面積比", calc: true, how: "【参照】" }, { h: "面積比 ±", calc: true, how: "【参照】" }, { h: "基準", how: "" }];
+  const rows = [];
+  for (const sp of fitted) {
+    const F = sp.fit, ref = F.peaks.find(p => p.id === sp.refId), R = refs.get(sp.id);
+    for (const p of [...F.peaks].sort((a, b) => a.c - b.c)) {
+      const g = groups.find(gr => gr.map.get(sp.id) === p), r = ref ? ratioOf(p, ref, F) : null, a = R?.peaks.get(p.id);
+      rows.push([sp.name, ptText(sp), g ? g.mean : "", peakName(sp, p.id), link(a?.c, p.c), p.w, p.eta, link(a?.area, p.area), link(a?.earea, p.areaErr),
+        link(a?.pct, 100 * p.area / F.sum), r ? link(a?.ratio, r.r) : "", r ? link(a?.eratio, r.e) : "", p.id === sp.refId ? "基準" : ""]);
+    }
+  }
+  W.table(cols, rows);
+  W.finish();
+}
+// the differences: definitions, then each one point by point (in every y scale a difference graph uses); the difference column is
+// a formula of A, the interpolated spectra and the coefficient cells above it
+function xlDiffSheet(wb) {
+  const W = xlSheet(wb, "差スペクトル"), modes = [...new Set(["raw", ...S.dfigs.map(f => f.mode)])];
+  W.title("差スペクトル");
+  W.note("差スペクトル = A − α×B − β×C − … (− c)。引く成分は A の横軸の点に合わせて直線補間し、すべてが重なる範囲だけを計算しています。");
+  W.note("係数を「残差最小」にしたものは、指定した範囲で差の二乗和が最小になるよう最小二乗法で求めた値です (縦軸の値ごとに求めます)。差スペクトルの列は、係数のセルを使う式です。");
+  W.gap();
+  const defCols = [{ h: "名前", how: "" }, { h: "式", how: "引き算の形" }, { h: "縦軸の値", how: "引き算に使った値" }, { h: "係数の決め方", how: "" },
+    { h: "最小にした範囲", how: "" }, { h: "範囲内の残差 RMS", calc: true, how: "√(Σ差² ÷ 点数)、範囲内の点だけ。数値" }, { h: "状態", how: "" }];
+  const defRows = [], blocks = [];
+  for (const d of S.diffs) {
+    const terms = termsOf(d), A = specById(d.a), name = diffName(d);
+    const formula = `${A?.name ?? "?"}${terms.map((t, j) => ` − ${coefName(j)}×${specById(t.b)?.name ?? "?"}`).join("")}${d.auto && d.offset ? " − c" : ""}`;
+    for (const mode of modes) {
+      const c = diffCurve(d, mode);
+      defRows.push([name, formula, modeText(mode), d.auto ? "残差最小 (最小二乗法)" : "手入力", d.auto ? fmtRanges(parseRanges(d.ranges)) : "", c.opt ? c.opt.rms : "", c.err || "計算済み"]);
+      if (!c.err) blocks.push({ d, mode, c, name, terms, A });
+    }
+  }
+  W.table(defCols, defRows);
+  if (!blocks.length) { W.note("計算できた差スペクトルはありません。"); W.finish(); return; }
+  W.title("データ (1 点ずつ)", 11);
+  // blocks side by side, one empty column between them: title, coefficient cells, then the table
+  const top = W.r;
+  let col = 1;
+  for (const { d, mode, c, name, terms, A } of blocks) {
+    W.r = top;
+    W.title(`${name}  [${modeText(mode)}]`, 11, col);
+    const how = d.auto ? `残差最小 (${fmtRanges(parseRanges(d.ranges))}) で求めた値` : "手入力";
+    const coefAddr = W.pairs([...terms.map((t, j) => [`係数 ${coefName(j)}`, c.ks[j], d.auto]), ["一定のずれ c", c.c || 0, d.auto && d.offset]], col)
+      .map(a => a.replace(/([A-Z]+)(\d+)/, "$$$1$$$2"));
+    W.note(`係数: ${how}`, col);
+    const ybs = terms.map(t => { const cb = curveOf(specById(t.b), mode); return interpAt(cb.x, cb.y, c.x); });
+    const ca = curveOf(A, mode), ya = interpAt(ca.x, ca.y, c.x);
+    const yText = mode === "raw" ? "測定値" : `${modeText(mode)} (各ファイルのシートの規格化と同じ計算)`;
+    const cols = [{ h: `横軸 (${UNIT(A.kind) || "x"})`, how: "A の測定点" },
+      { h: `A: ${A.name}`, how: yText, calc: mode !== "raw" },
+      ...terms.map((t, j) => ({ h: `${coefName(j)}: ${specById(t.b).name}`, how: `${yText} を A の横軸に直線補間。数値`, calc: true })),
+      { h: "差スペクトル", how: `【式】A − ${terms.map((t, j) => `${coefName(j)}×(${coefName(j)} の列)`).join(" − ")} − c  (係数は上のセル)`, calc: true }];
+    const first = W.r + 2;
+    const rows = Array.from(c.x, (x, i) => {
+      const row = first + i;
+      const f = `${A1(col + 1, row)}${terms.map((t, j) => `-${coefAddr[j]}*${A1(col + 2 + j, row)}`).join("")}-${coefAddr[terms.length]}`;
+      return [x, ya[i], ...ybs.map(yb => yb[i]), { f, v: c.y[i] }];
+    });
+    W.table(cols, rows, col);
+    col += cols.length + 1;
+  }
+  W.finish();
+}
+function xlSummarySheet(W, made) { // written last (it lists the other sheets), but created first so it is the first tab
+  W.title("Peak Integrator 解析結果");
+  W.pairs([["プロジェクト", PROJ.name || defaultProjName()], ["出力日時", fmtDate(new Date())], ["ファイル数", S.specs.length],
+    ["フィット済み", S.specs.filter(s => s.fit).length], ["差スペクトル", S.diffs.length]]);
+  W.gap();
+  W.title("色と記号の意味", 11);
+  const legend = [["測定値・入力値", XL.head, "読み込んだデータそのもの、または入力した条件"],
+    ["計算値", XL.calc, "このアプリで計算した値 (フィット、ベースライン、規格化、面積比、差スペクトル、補間など)。見出しの下の行に計算方法を書いています"],
+    ["【式】", null, "Excel の計算式が入っている列。セルを選ぶと数式バーで計算過程を確認でき、元の値を変えると再計算されます"],
+    ["【参照】", null, "他のシートのセルを参照する式 (比較シート → 各ファイルのシート)"],
+    ["数値", null, "フィットのパラメータ、ALS ベースライン、補間、最小二乗の係数、誤差など、Excel の式では再現できない計算は値で書いています"]];
+  for (const [k, color, text] of legend) {
+    const a = W.ws.getCell(W.r, 1), b = W.ws.getCell(W.r, 2);
+    a.value = k; a.font = xlFont({ bold: true }); if (color) a.fill = { type: "pattern", pattern: "solid", fgColor: { argb: color } };
+    b.value = text; b.font = xlFont(); W.r++;
+  }
+  W.gap();
+  W.title("シートの一覧", 11);
+  W.table([{ h: "シート", how: "" }, { h: "内容", how: "" }], made);
+  W.title("ファイルごとの解析条件", 11);
+  W.table([{ h: "ファイル", how: "" }, { h: "種類", how: "" }, { h: "解析範囲", how: "" }, { h: "ベースライン", how: "" }, { h: "ピーク関数", how: "" }, { h: "ピーク数", how: "" },
+    { h: "R²", calc: true, how: "フィットの決定係数" }, { h: "基準ピーク", how: "" }],
+    sortedSpecs().map(sp => [sp.name, sp.kind.toUpperCase(), `${sig(sp.st.xmin, 6)} – ${sig(sp.st.xmax, 6)} ${UNIT(sp.kind)}`, blText(sp.st),
+      MODEL_LABEL[sp.st.model] || sp.st.model, sp.peaks.length, sp.fit ? sp.fit.r2 : "未フィット", sp.refId != null ? peakLabel(sp, sp.refId) : "なし"]));
+  W.finish();
+  W.ws.getColumn(1).width = 26;
+}
+async function exportExcel() {
+  if (!S.specs.length) { toastSay("出力するデータがありません。"); return; }
+  const btn = $("xlsxBtn");
+  btn.disabled = true;
+  const base = (PROJ.name || defaultProjName()).replace(/[\\/:*?"<>|]+/g, "_");
+  try {
+    await saveFile(`${base}_解析結果.xlsx`, async () => {
+      toastSay("Excel ファイルを作っています…");
+      const ExcelJS = await loadExcelJS();
+      const wb = new ExcelJS.Workbook();
+      wb.creator = "Peak Integrator"; wb.created = new Date();
+      wb.calcProperties.fullCalcOnLoad = true; // Excel recalculates every formula when the file is opened
+      const summary = xlSheet(wb, "概要"), refs = new Map();
+      const made = [["概要", "このシート: 色と記号の意味、シートの一覧、解析条件"]];
+      for (const sp of sortedSpecs()) { refs.set(sp.id, xlFileSheet(wb, sp)); made.push([wb.worksheets.at(-1).name, `${sp.name}: 条件、ピーク (フィット結果)、スペクトルの全データ点と計算式`]); }
+      xlCompareSheet(wb, refs); made.push(["比較", "全ファイルの面積・面積 %・面積比の表と、全ピークの一覧 (各ファイルのシートを参照)"]);
+      if (S.diffs.length) { xlDiffSheet(wb); made.push(["差スペクトル", "差スペクトルの定義・係数と、1 点ずつのデータ (差は式)"]); }
+      xlSummarySheet(summary, made);
+      return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    }, "", toastSay);
+  } catch (e) {
+    toastSay(e?.message === "load" ? "Excel 出力用の部品を読み込めませんでした。ネットワーク接続を確認してください。" : "Excel ファイルを作れませんでした。");
+  } finally { btn.disabled = false; }
+}
+$("xlsxBtn").addEventListener("click", exportExcel);
+
 /* ---------- projects: whole-workspace snapshot ---------- */
 const PROJ_APP = "peak-integrator", PROJ_V = 1;
 function snapshotProject() {
@@ -3472,7 +3805,8 @@ const reportFileName = ext => `peak_report_${fmtDate(new Date()).replace(/[: ]/g
 // (the dialog remembers the last folder). It must open while the click still counts as the user's gesture, so it opens
 // first and the file is produced afterwards: `data` may be the contents, or a function that makes them.
 const SAVE_TYPES = { png: ["image/png", "PNG 画像"], svg: ["image/svg+xml", "SVG 画像"], jpg: ["image/jpeg", "JPEG 画像"],
-  html: ["text/html", "HTML ファイル"], md: ["text/markdown", "Markdown ファイル"], pint: ["application/x-peak-integrator", "Peak Integrator プロジェクト"] };
+  html: ["text/html", "HTML ファイル"], md: ["text/markdown", "Markdown ファイル"], pint: ["application/x-peak-integrator", "Peak Integrator プロジェクト"],
+  xlsx: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Excel ブック"] };
 const canPickFolder = () => typeof window.showSaveFilePicker === "function" && !window.claude && window.isSecureContext;
 async function saveFile(filename, data, note, say = repStatus) {
   const make = async () => (typeof data === "function" ? await data() : data);
