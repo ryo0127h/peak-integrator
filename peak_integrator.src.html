@@ -43,6 +43,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .brand svg { flex: none; }
 /* menu bar under the app name, like a desktop application */
 .brandcol { display: flex; flex-direction: column; gap: 2px; }
+.rangeall { display: grid; gap: 6px; margin: 2px 0 6px; padding: 8px; border: 1px dashed var(--line); border-radius: 8px; }
 .menubar { display: flex; gap: 2px; margin-left: 30px; }
 .menu { position: relative; }
 .menubtn { border: 1px solid transparent; background: none; padding: 3px 10px; font-size: 13px; border-radius: 6px; color: var(--ink); }
@@ -439,6 +440,15 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
         <div class="row">
           <label class="f">下限<input id="xmin" type="number" step="any"></label>
           <label class="f">上限<input id="xmax" type="number" step="any"></label>
+        </div>
+        <div class="rangeall">
+          <button id="rangeAll" type="button" title="この下限・上限を全ファイルに適用">全ファイルにこの範囲を適用</button>
+          <label class="f">適用したあと<select id="rangeAfter">
+            <option value="fit">今のピークで再フィット</option>
+            <option value="detect">ピークを検出し直してフィット</option>
+            <option value="none">再フィットしない</option>
+          </select></label>
+          <p class="hint" id="rangeHint">範囲を広げたときは、新しく入った部分のピークを拾うため「検出し直して」を選んでください (付けたピーク名・帰属は消えます)。</p>
         </div>
         <label class="f" id="ycolBox">y 列
           <select id="ycol"></select>
@@ -4196,6 +4206,30 @@ $("clearBtn").addEventListener("click", () => { const sp = activeSpec(); sp.peak
 $("fitBtn").addEventListener("click", fitActive);
 $("applyAllBtn").addEventListener("click", () => bulk("apply"));
 $("fitAllBtn").addEventListener("click", () => bulk("fit"));
+// one analysis range (lower / upper limit) for every file, then optionally re-fit them all
+async function applyRangeAll() {
+  const sp = activeSpec();
+  if (!sp || S.fitting) return;
+  readDom(sp);
+  const lo = sp.st.xmin, hi = sp.st.xmax;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(hi > lo)) { setStatus("下限と上限を数値で入れてください (下限 < 上限)。", true); return; }
+  const after = $("rangeAfter").value, short = [];
+  for (const s of S.specs) {
+    s.st = { ...s.st, xmin: lo, xmax: hi };
+    s.fit = null;
+    const { x } = working(s.st, s);
+    if (x.length < 5) short.push(s.name);
+  }
+  const note = short.length ? ` この範囲にデータがほとんどないファイル: ${short.join(", ")}` : "";
+  if (after === "none") {
+    setStatus(`全 ${S.specs.length} ファイルの範囲を ${sig(lo, 6)} – ${sig(hi, 6)} にしました。フィットし直してください。${note}`, short.length > 0);
+    render(); return;
+  }
+  if (after === "detect") S.specs.forEach(s => detectSpec(s));
+  setStatus(`全 ${S.specs.length} ファイルの範囲を ${sig(lo, 6)} – ${sig(hi, 6)} にしました。${note}`, short.length > 0);
+  await bulk("fit");
+}
+$("rangeAll").addEventListener("click", applyRangeAll);
 $("detectAllBtn").addEventListener("click", () => bulk("detect"));
 $("openBtn").addEventListener("click", () => $("fileIn").click());
 $("fileIn").addEventListener("change", async e => { if (e.target.files.length) await readFiles([...e.target.files]); e.target.value = ""; });

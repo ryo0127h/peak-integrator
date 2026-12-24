@@ -3406,6 +3406,30 @@ $("clearBtn").addEventListener("click", () => { const sp = activeSpec(); sp.peak
 $("fitBtn").addEventListener("click", fitActive);
 $("applyAllBtn").addEventListener("click", () => bulk("apply"));
 $("fitAllBtn").addEventListener("click", () => bulk("fit"));
+// one analysis range (lower / upper limit) for every file, then optionally re-fit them all
+async function applyRangeAll() {
+  const sp = activeSpec();
+  if (!sp || S.fitting) return;
+  readDom(sp);
+  const lo = sp.st.xmin, hi = sp.st.xmax;
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(hi > lo)) { setStatus("下限と上限を数値で入れてください (下限 < 上限)。", true); return; }
+  const after = $("rangeAfter").value, short = [];
+  for (const s of S.specs) {
+    s.st = { ...s.st, xmin: lo, xmax: hi };
+    s.fit = null;
+    const { x } = working(s.st, s);
+    if (x.length < 5) short.push(s.name);
+  }
+  const note = short.length ? ` この範囲にデータがほとんどないファイル: ${short.join(", ")}` : "";
+  if (after === "none") {
+    setStatus(`全 ${S.specs.length} ファイルの範囲を ${sig(lo, 6)} – ${sig(hi, 6)} にしました。フィットし直してください。${note}`, short.length > 0);
+    render(); return;
+  }
+  if (after === "detect") S.specs.forEach(s => detectSpec(s));
+  setStatus(`全 ${S.specs.length} ファイルの範囲を ${sig(lo, 6)} – ${sig(hi, 6)} にしました。${note}`, short.length > 0);
+  await bulk("fit");
+}
+$("rangeAll").addEventListener("click", applyRangeAll);
 $("detectAllBtn").addEventListener("click", () => bulk("detect"));
 $("openBtn").addEventListener("click", () => $("fileIn").click());
 $("fileIn").addEventListener("change", async e => { if (e.target.files.length) await readFiles([...e.target.files]); e.target.value = ""; });

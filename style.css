@@ -41,6 +41,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .brand svg { flex: none; }
 /* menu bar under the app name, like a desktop application */
 .brandcol { display: flex; flex-direction: column; gap: 2px; }
+.rangeall { display: grid; gap: 6px; margin: 2px 0 6px; padding: 8px; border: 1px dashed var(--line); border-radius: 8px; }
 .menubar { display: flex; gap: 2px; margin-left: 30px; }
 .menu { position: relative; }
 .menubtn { border: 1px solid transparent; background: none; padding: 3px 10px; font-size: 13px; border-radius: 6px; color: var(--ink); }

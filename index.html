@@ -86,6 +86,15 @@
           <label class="f">下限<input id="xmin" type="number" step="any"></label>
           <label class="f">上限<input id="xmax" type="number" step="any"></label>
         </div>
+        <div class="rangeall">
+          <button id="rangeAll" type="button" title="この下限・上限を全ファイルに適用">全ファイルにこの範囲を適用</button>
+          <label class="f">適用したあと<select id="rangeAfter">
+            <option value="fit">今のピークで再フィット</option>
+            <option value="detect">ピークを検出し直してフィット</option>
+            <option value="none">再フィットしない</option>
+          </select></label>
+          <p class="hint" id="rangeHint">範囲を広げたときは、新しく入った部分のピークを拾うため「検出し直して」を選んでください (付けたピーク名・帰属は消えます)。</p>
+        </div>
         <label class="f" id="ycolBox">y 列
           <select id="ycol"></select>
         </label>
