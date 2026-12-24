@@ -14,13 +14,55 @@
 <body>
 <div class="wrap">
   <header>
+    <div class="brandcol">
     <div class="brand">
       <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M1 22 C6 22 7 21 9 14 C10.5 8 11.5 3 13 3 C14.5 3 15.5 8 17 14 C19 21 20 22 25 22" style="fill:none;stroke:var(--accent);stroke-width:2"/><path d="M9 22 L9 14 C10.5 8 11.5 3 13 3 C14.5 3 15.5 8 17 14 L17 22 Z" style="fill:var(--accent);opacity:.25"/></svg>
       Peak Integrator
     </div>
+    <nav class="menubar" id="menubar" aria-label="メニュー">
+      <div class="menu">
+        <button type="button" class="menubtn" aria-haspopup="menu" aria-expanded="false">ファイル</button>
+        <div class="menupop" role="menu" aria-label="ファイル" hidden>
+          <button type="button" role="menuitem" data-cmd="new">新規プロジェクト<kbd>Ctrl+Alt+N</kbd></button>
+          <button type="button" role="menuitem" data-cmd="newwin">新しいウィンドウで新規</button>
+          <hr>
+          <button type="button" role="menuitem" data-cmd="open">開く…<kbd>Ctrl+O</kbd></button>
+          <hr>
+          <button type="button" role="menuitem" data-cmd="save">上書き保存<kbd>Ctrl+S</kbd></button>
+          <button type="button" role="menuitem" data-cmd="saveas">名前を付けて保存…<kbd>Ctrl+Shift+S</kbd></button>
+          <hr>
+          <button type="button" role="menuitem" data-cmd="add">データファイルを追加… (.ras / .csv / .txt)</button>
+          <hr>
+          <button type="button" role="menuitem" data-cmd="props">プロジェクトの設定 (名前・パスワード)…</button>
+        </div>
+      </div>
+      <div class="menu">
+        <button type="button" class="menubtn" aria-haspopup="menu" aria-expanded="false">書き出し</button>
+        <div class="menupop" role="menu" aria-label="書き出し" hidden>
+          <button type="button" role="menuitem" data-cmd="xlsx-all">Excel: すべて</button>
+          <button type="button" role="menuitem" data-cmd="xlsx-one">Excel: 開いているファイル</button>
+          <button type="button" role="menuitem" data-cmd="xlsx-cmp">Excel: 全データ比較</button>
+          <button type="button" role="menuitem" data-cmd="xlsx-diff">Excel: 差スペクトル</button>
+          <button type="button" role="menuitem" data-cmd="xlsx-svd">Excel: 特異値解析</button>
+          <hr>
+          <button type="button" role="menuitem" data-cmd="rep-one">レポート: 開いているファイル</button>
+          <button type="button" role="menuitem" data-cmd="rep-all">レポート: 全ファイル</button>
+        </div>
+      </div>
+      <div class="menu">
+        <button type="button" class="menubtn" aria-haspopup="menu" aria-expanded="false">表示</button>
+        <div class="menupop" role="menu" aria-label="表示" hidden>
+          <button type="button" role="menuitemradio" data-cmd="view-spec">各ファイルの解析</button>
+          <button type="button" role="menuitemradio" data-cmd="view-cmp">全データ比較解析</button>
+          <button type="button" role="menuitemradio" data-cmd="view-diff">差スペクトル</button>
+          <button type="button" role="menuitemradio" data-cmd="view-svd">特異値解析</button>
+        </div>
+      </div>
+    </nav>
+    </div>
     <div class="count"><span id="projState" class="projstate"></span> <span id="count"></span></div>
     <div class="hdr-actions">
-      <button id="xlsxBtn" type="button" title="全ファイル・比較・差スペクトルを 1 つの Excel ファイルに出力">Excel に出力</button>
+      <button id="xlsxBtn" type="button" data-xlsx="all" title="全ファイル・比較・差スペクトル・特異値解析を 1 つの Excel ファイルに出力">すべて Excel に出力</button>
       <button id="projSaveTop" type="button" title="プロジェクトをこのパソコンに保存 (Ctrl+S)">保存</button>
       <button id="projBtn" type="button" class="acct"><span class="lockdot" id="projDot" aria-hidden="true"></span>プロジェクト</button>
       <button id="openBtn" type="button">ファイルを追加 (.ras / .csv / .txt)</button>
@@ -32,6 +74,7 @@
     <nav class="tabs" id="tabs" role="tablist" aria-label="ファイル"></nav>
     <button class="tab cmp-tab" id="cmpBtn" type="button" role="tab" aria-selected="false" title="全ファイルのピーク面積を比べる" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M2 13V7M6 13V3M10 13V9M14 13V5" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"/></svg>全データ比較解析</button>
     <button class="tab cmp-tab diff-tab" id="diffBtn" type="button" role="tab" aria-selected="false" title="スペクトル同士を引き算して比べる" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M1 9c2 0 2-6 4-6s2 6 4 6 2-3 5-3M4 13h7" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"/></svg>差スペクトル</button>
+    <button class="tab cmp-tab diff-tab" id="svdBtn" type="button" role="tab" aria-selected="false" title="スペクトルの組を特異値分解して、成分の数と各ピークの関係を見る" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M2 2v11h11M4 4h1M6.5 7h1M9 9.5h1M11.5 11h1" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"/></svg>特異値解析</button>
   </div>
 
   <!-- ===== per-file analysis ===== -->
@@ -160,16 +203,18 @@
         <h2>ピーク面積</h2>
         <div class="btns">
           <button id="reportOne" type="button" class="primary">このファイルのレポート</button>
+          <button id="xlsxOne" type="button" data-xlsx="one">このファイルを Excel に出力</button>
           <button id="copyTbl" type="button">表をコピー (Excel 貼り付け用)</button>
           <button id="copyCurve" type="button">フィット曲線をコピー</button>
         </div>
       </div>
       <p class="refline" id="refLine"></p>
+      <div class="phasebox" data-phasebox="spec"></div>
       <div class="tblwrap">
         <table>
           <thead><tr>
             <th class="l">#</th><th class="l">名前</th><th>基準 (=1)</th><th>中心</th><th>FWHM</th><th>高さ</th><th>η</th>
-            <th>面積</th><th>±1σ</th><th>面積 %</th><th>基準比</th><th>±1σ</th><th></th>
+            <th>面積</th><th>±1σ</th><th>面積 %</th><th>基準比</th><th>±1σ</th><th class="l">帰属 (相・化合物)</th><th></th>
           </tr></thead>
           <tbody id="tbody"></tbody>
         </table>
@@ -184,6 +229,7 @@
       <h2 id="cmpTitle">全データ比較解析</h2>
       <div class="btns">
         <button id="reportCmp" type="button" class="primary">全ファイルのレポート</button>
+        <button id="xlsxCmp" type="button" data-xlsx="cmp">比較を Excel に出力</button>
         <button id="copyWide" type="button">比較表をコピー</button>
         <button id="copyLong" type="button">縦長形式でコピー</button>
       </div>
@@ -276,7 +322,7 @@
   <section id="viewDiff" hidden aria-labelledby="diffTitle">
     <div class="tblhead">
       <h2 id="diffTitle">差スペクトル</h2>
-      <div class="btns"><button id="diffAdd" type="button" class="primary">＋ 差スペクトルを追加</button></div>
+      <div class="btns"><button id="diffAdd" type="button" class="primary">＋ 差スペクトルを追加</button><button id="xlsxDiff" type="button" data-xlsx="diff">差スペクトルを Excel に出力</button></div>
     </div>
     <p class="hint">スペクトルを引き算して差スペクトルを作ります。形は A − α×B − β×C − … で、「＋ 引く成分を追加」で引くスペクトルをいくつでも増やせます (係数を負にすれば足し算です)。引く成分は A の横軸の点に合わせて直線補間し、すべてが重なる範囲だけを計算します。いくつでも作れ、下のグラフで差スペクトル同士や元のスペクトルと比べられます。引き算はグラフごとに選んだ「縦軸の値」(生データ・ベースラインを引いた強度・基準ピークで規格化) で行います。「残差が最小になるように係数を決める」を選ぶと、指定した範囲だけで差の二乗和が最小になる係数 (α, β, …) をまとめて最小二乗法で求めます。変化を見たいピークの所を範囲に入れると、そのシフトや増減まで打ち消されてしまうので、変化しないはずの領域 (共通のピークや背景) を指定してください。</p>
     <div class="tblwrap"><table id="diffTable" class="difftbl"></table></div>
@@ -292,6 +338,27 @@
       </div>
     </div>
     <div id="diffGraphs" class="graphs"><div id="dfList" class="figlist"></div></div>
+  </section>
+
+  <!-- ===== singular value decomposition ===== -->
+  <section id="viewSvd" hidden aria-labelledby="svdTitle">
+    <div class="tblhead">
+      <h2 id="svdTitle">特異値解析 (SVD)</h2>
+      <div class="btns"><button id="xlsxSvd" type="button" data-xlsx="svd">特異値解析を Excel に出力</button></div>
+    </div>
+    <p class="hint">選んだスペクトルを「スペクトル × 測定点」の行列にして特異値分解します。大きな特異値の数が、試料の間で独立に変化する成分 (相・化合物) の数の目安です (IND 法の最小と、累積寄与率 99 % を示します)。成分スペクトルとスコアは数学的な成分で、純物質のスペクトルそのものとは限りません。下のピークの表で、各ピークがどの成分と一緒に変化するかを見て、相・化合物を帰属してください。</p>
+    <div id="svdSet"></div>
+    <p class="cmp-sum" id="svdSum"></p>
+    <div class="tblwrap"><table id="svdTbl"></table></div>
+    <div class="svdgraphs">
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">特異値</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">成分スペクトル</span><span class="savebar" data-target="svdComp" data-base="成分スペクトル"></span></div><div id="svdComp" class="cplot"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">スコア (各スペクトルでの成分の大きさ)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+    </div>
+    <h3>ピークと成分の関係・相の帰属</h3>
+    <p class="hint">各ピーク (全データ比較と同じく中心位置で対応づけた列) について、3 スペクトル以上なら「ピーク面積の変化と各成分のスコアの相関係数」、2 スペクトルなら「成分スペクトルのその位置の値 (最大を ±1)」を示します。同じ成分と強く関係するピークは、同じ相・化合物に由来する可能性があります。生データのままだと成分 1 はほぼ平均のスペクトルになるので、試料間の変化どうしを比べたいときは「平均スペクトルを引いてから解析する」を選ぶか、表示する成分の数を増やしてください。帰属のチェックは、そのピークの全ファイル分に付きます。</p>
+    <div class="phasebox" data-phasebox="svd"></div>
+    <div class="tblwrap"><table id="svdPeaks"></table></div>
   </section>
 
   <section id="viewEmpty" class="empty" hidden>
