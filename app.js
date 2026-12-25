@@ -3122,7 +3122,7 @@ async function unpackPint(f, key) { // a wrong key fails the GCM tag check and t
 const workSig = () => JSON.stringify(snapshotProject(), (k, v) => (k === "savedAt" || k === "view" || k === "activeId" ? undefined : k === "cols" ? v.length : v));
 function scheduleAutosave() { clearTimeout(PROJ.timer); PROJ.timer = setTimeout(updateDirty, 500); }
 const hasWork = () => S.specs.some(s => !s.sample); // the bundled sample alone is not the user's work
-function updateDirty() { PROJ.dirty = hasWork() && workSig() !== PROJ.savedSig; renderProjState(); }
+function updateDirty() { PROJ.dirty = hasWork() && workSig() !== PROJ.savedSig; renderProjState(); scheduleSession(); }
 function renderProjState() {
   const name = PROJ.name || (S.specs.length ? "無題のプロジェクト" : "");
   $("projState").innerHTML = name ? `${esc(name)}${PROJ.dirty ? '<span class="unsaved">● 未保存の変更あり</span>' : PROJ.savedAt ? '<span class="saved">保存済み</span>' : ""}` : "";
@@ -3175,6 +3175,9 @@ async function saveProject(asNew) {
     const sig = workSig(), blob = await packProject(snapshotProject(), PROJ.pass);
     let saved;
     if (handle) {
+      // a file handle kept through a reload needs the browser's permission again before it can be overwritten
+      if (handle.queryPermission && (await handle.queryPermission({ mode: "readwrite" })) !== "granted"
+        && (await handle.requestPermission({ mode: "readwrite" })) !== "granted") throw new Error("permission");
       const w = await handle.createWritable(); await w.write(blob); await w.close();
       PROJ.handle = handle; saved = handle.name;
     } else { // browsers without the save dialog: an ordinary download
@@ -3240,6 +3243,9 @@ $("projUnlock").addEventListener("submit", async e => {
     if (p.old) {
       const key = await deriveKey(pw, unb64(p.old.enc.salt), p.old.enc.iter);
       await finishOpen(await openJSON({ iv: p.old.enc.iv, z: p.old.enc.z, ct: p.old.data }, key), p.file, null, null);
+    } else if (p.session) { // the copy kept through a reload
+      const key = await deriveKey(pw, p.f.salt, p.f.iter);
+      await finishSession(await unpackPint(p.f, key), p.session, { key, salt: p.f.salt, iter: p.f.iter });
     } else {
       const key = await deriveKey(pw, p.f.salt, p.f.iter);
       await finishOpen(await unpackPint(p.f, key), p.file, p.handle, { key, salt: p.f.salt, iter: p.f.iter });
@@ -3247,7 +3253,11 @@ $("projUnlock").addEventListener("submit", async e => {
   } catch { projSay("パスワードが違うか、ファイルが壊れています。", true); }
   $("projUnlockPass").value = "";
 });
-$("projUnlockCancel").addEventListener("click", () => { PROJ.pending = null; $("projUnlock").hidden = true; projSay(""); });
+$("projUnlockCancel").addEventListener("click", () => {
+  const wasSession = !!PROJ.pending?.session;
+  PROJ.pending = null; $("projUnlock").hidden = true; projSay("");
+  if (wasSession) { writeSession(); render(); } // declined: the kept copy is dropped and the page starts empty
+});
 $("projBtn").addEventListener("click", openProjectDialog);
 $("projSaveTop").addEventListener("click", () => saveProject(false));
 $("projSave").addEventListener("click", () => saveProject(false));
@@ -3373,6 +3383,77 @@ $("oldRestore").addEventListener("click", async () => {
     projSay("以前の作業を復元しました。「名前を付けて保存」でプロジェクトファイルにしてください。保存できたら「消去する」でブラウザの中のデータを消せます。");
   } catch { projSay("以前の作業を復元できませんでした。", true); }
 });
+/* ---------- keeping the open project through a page reload (this browser tab only) ---------- */
+// The open work is kept in this browser's IndexedDB under an id that lives in sessionStorage, so it belongs to this tab: a reload
+// brings it back, a new tab starts empty, and "新規プロジェクト" or closing every file removes it. The copy is a .pint box (sealed with
+// the app key, or with the project's password key, in which case the password is asked again after a reload).
+const SESS_DB = "peak-integrator-session", SESS_KEY = "pi-session-id", SESS_DAYS = 7;
+let sessDbP = null, sessTimer = 0, sessBusy = false, sessAgain = false;
+const sessId = (() => {
+  try {
+    let id = sessionStorage.getItem(SESS_KEY);
+    if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""); sessionStorage.setItem(SESS_KEY, id); }
+    return id;
+  } catch { return null; }
+})();
+function sessDb() {
+  return (sessDbP ||= new Promise((res, rej) => {
+    const r = indexedDB.open(SESS_DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("tabs");
+    r.onsuccess = () => res(r.result); r.onerror = () => { sessDbP = null; rej(r.error); };
+  }));
+}
+async function sessPut(rec) {
+  const db = await sessDb(), tx = db.transaction("tabs", "readwrite"), st = tx.objectStore("tabs");
+  rec ? st.put(rec, sessId) : st.delete(sessId);
+  await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
+}
+function scheduleSession() { if (!sessId) return; clearTimeout(sessTimer); sessTimer = setTimeout(writeSession, 400); }
+async function writeSession() {
+  if (!sessId || PROJ.pending?.session || S.fitting) { if (S.fitting) scheduleSession(); return; } // keep the stored copy while its password is being asked
+  if (sessBusy) { sessAgain = true; return; }
+  sessBusy = true;
+  try {
+    if (!hasWork()) await sessPut(null);
+    else await sessPut({ at: Date.now(), box: await packProject(snapshotProject(), PROJ.pass), name: PROJ.name, handle: PROJ.handle || null,
+      dirty: PROJ.dirty, savedAt: PROJ.savedAt, pass: !!PROJ.pass });
+  } catch { /* storage blocked or full: a reload then starts empty, as before */ }
+  finally { sessBusy = false; if (sessAgain) { sessAgain = false; scheduleSession(); } }
+}
+async function sweepSessions() { // copies of tabs closed long ago
+  try {
+    const db = await sessDb(), st = db.transaction("tabs", "readwrite").objectStore("tabs"), old = Date.now() - SESS_DAYS * 864e5;
+    st.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (c.key !== sessId && !(c.value?.at > old)) c.delete(); c.continue(); };
+  } catch { /* nothing to sweep */ }
+}
+async function finishSession(P, rec, pass) {
+  PROJ.busy = true;
+  try { await restoreProject(P, toastSay); } finally { PROJ.busy = false; }
+  Object.assign(PROJ, { name: rec.name || "", handle: rec.handle || null, pass, savedAt: rec.savedAt || 0, pending: null });
+  $("projPassOn").checked = !!pass; $("projName").value = PROJ.name; $("projUnlock").hidden = true;
+  PROJ.savedSig = rec.dirty ? null : workSig(); updateDirty();
+  toastSay(`前回開いていた作業「${PROJ.name || "無題のプロジェクト"}」を復元しました。${rec.dirty ? " 保存していない変更も含みます。" : ""}`);
+}
+async function restoreSession() { // true when this tab had work open before the reload (restored, or waiting for its password)
+  if (!sessId || !window.indexedDB) return false;
+  let rec;
+  try { rec = await idbReq((await sessDb()).transaction("tabs").objectStore("tabs").get(sessId)); } catch { return false; }
+  if (!rec?.box) return false;
+  try {
+    const f = readPint(await rec.box.arrayBuffer());
+    if (!f) return false;
+    if (f.flags & 1) { // password-protected: ask again
+      PROJ.pending = { f, file: { name: `${rec.name || "無題のプロジェクト"}.pint` }, handle: rec.handle || null, session: rec };
+      $("projUnlockLabel").textContent = `「${rec.name || "無題のプロジェクト"}」のパスワード (再読み込みしたため、もう一度入れてください)`;
+      $("projUnlock").hidden = false; $("projUnlockPass").value = "";
+      projSay("パスワードで保護されたプロジェクトを開いていました。パスワードを入れると続きから再開します。「やめる」を選ぶと空の状態から始めます。");
+      openProjectDialog();
+      return true;
+    }
+    await finishSession(await unpackPint(f, await appKey()), rec, null);
+    return true;
+  } catch { return false; }
+}
 $("oldDelete").addEventListener("click", async () => {
   if (!window.confirm("このブラウザに残っている以前の自動保存データを消去します。元に戻せません。よろしいですか？")) return;
   try { OLD.db?.close(); } catch {}
@@ -3683,9 +3764,11 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rer
 new MutationObserver(rerenderTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 async function boot() {
-  // every visit starts afresh: work comes back only from project files the user opens
+  // a new tab starts afresh; a reload brings back the work this tab had open (until "新規" or closing every file)
   checkOldAutosave();
   renderProjState();
+  sweepSessions();
+  if (await restoreSession()) { if (!S.specs.length) render(); return; }
   // builds without a bundled sample (the standalone site) start on the empty "add a file" screen
   if (SAMPLE_TEXT.startsWith("__")) { render(); return; }
   const [sp] = loadFiles([{ name: SAMPLE_NAME, text: SAMPLE_TEXT }], { sample: true });
