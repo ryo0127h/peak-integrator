@@ -164,6 +164,34 @@ function smooth(y) { // 5-point Savitzky–Golay (quadratic)
 function arrMax(a) { let m = -Infinity; for (const v of a) if (v > m) m = v; return m; }
 function arrMin(a) { let m = Infinity; for (const v of a) if (v < m) m = v; return m; }
 function median(a) { const s = Float64Array.from(a).sort(), h = s.length >> 1; return !s.length ? NaN : s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; }
+// Savitzky–Golay smoothing: a polynomial of the given order fitted by least squares in a moving window of w points (odd), its value at
+// the centre; the ends are handled by mirroring the curve. Keeps peak heights and widths better than a plain moving average.
+function sgCoef(w, order) {
+  const m = (w - 1) >> 1, P = order + 1, A = [];
+  for (let i = -m; i <= m; i++) A.push(Array.from({ length: P }, (_, j) => i ** j));
+  const N = Array.from({ length: P }, (_, a) => Array.from({ length: P }, (_, b) => A.reduce((s, r) => s + r[a] * r[b], 0)));
+  // first row of (AᵀA)⁻¹ by Gauss–Jordan on [N | e0]
+  const M = N.map((r, i) => [...r, i === 0 ? 1 : 0]);
+  for (let c = 0; c < P; c++) {
+    let piv = c; for (let r = c + 1; r < P; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+    [M[c], M[piv]] = [M[piv], M[c]];
+    const d = M[c][c]; for (let k = c; k <= P; k++) M[c][k] /= d;
+    for (let r = 0; r < P; r++) if (r !== c) { const f = M[r][c]; for (let k = c; k <= P; k++) M[r][k] -= f * M[c][k]; }
+  }
+  const z = M.map(r => r[P]); // (AᵀA)⁻¹ e0 (symmetric, so this is its first row)
+  return A.map(r => r.reduce((s, v, j) => s + v * z[j], 0));
+}
+function sgFilter(y, w, order) {
+  const n = y.length;
+  w = Math.max(order % 2 === 0 ? order + 1 : order + 2, w | 1); // odd, and more points than the polynomial has terms
+  if (n < w) return Float64Array.from(y);
+  const c = sgCoef(w, order), m = (w - 1) >> 1, out = new Float64Array(n);
+  const at = i => y[i < 0 ? -i : i >= n ? 2 * n - 2 - i : i];
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = -m; k <= m; k++) s += c[k + m] * at(i + k); out[i] = s; }
+  return out;
+}
+// noise level of a curve: the robust spread of point-to-point differences (white noise σ)
+function noiseOf(y) { const d = []; for (let i = 1; i < y.length; i++) d.push(Math.abs(y[i] - y[i - 1])); return d.length ? median(d) * 1.4826 / Math.SQRT2 : 0; }
 
 /* ---------- peak shapes ---------- */
 function pv(x, h, c, w, eta) {
@@ -2604,7 +2632,7 @@ document.addEventListener("click", e => {
 // and each spectrum's content W, which read as phases / compounds and their amounts. Names typed by the user belong to these.
 // tr: the peak graphs (grouped by component or by assigned phase, which quantity, joined by lines);
 // tfigs: each of those graphs' own settings, keyed "c<component index>" or "p<phase id>" ("p0" = not assigned)
-const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", center: true, k: NaN, kn: NaN, names: [], conc: "frac",
+const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], conc: "frac",
   tr: { by: "comp", qty: "area", line: true }, tfigs: {} });
 S.svd = svdDefaults();
 // a (pure, NMF) component's display name: what the user typed (e.g. "product1"), else "成分 1"
@@ -2613,6 +2641,7 @@ const compName = j => compCustom(j) || `成分 ${j + 1}`;
 const svdCompName = j => `特異成分 ${j + 1}`;
 const SVD_ALIGN = [["none", "補正しない"], ["ref", "基準ピーク (Si など) の位置にそろえる"], ["xcorr", "全体の形が最もよく重なるようにずらす (相互相関)"]];
 const SVD_NORM = [["none", "しない"], ["sum", "面積 (範囲内の合計) を 1 にそろえる"], ["max", "最大値を 1 にそろえる"]];
+const SVD_DN = [["none", "しない"], ["sg", "平滑化 (Savitzky–Golay)"], ["svd", "SVD で再構成 (③の成分だけを残す)"], ["both", "平滑化 + SVD で再構成"]];
 const SVD_CONC = [["frac", "割合 % (強度の比)"], ["abs", "強度 (含有量の目安)"]];
 const optText = (list, v) => (list.find(o => o[0] === v) || list[0])[1];
 function jacobiEig(A) { // symmetric n×n → eigenvalues and eigenvectors (columns of vecs)
@@ -2770,6 +2799,14 @@ function svdModel() {
     const s = cfg.norm === "sum" ? trapz(xs, r) : arrMax(r);
     if (s > 0) { nf[i] = s; for (let t = 0; t < n; t++) r[t] /= s; } else notes.push(`${curves[i].sp.name} は${cfg.norm === "sum" ? "面積" : "最大値"}が 0 以下のため規格化していません。`);
   });
+  // (1d) noise removal, part 1: Savitzky–Golay smoothing of each curve on the common grid
+  const noise0 = X.reduce((s, r) => s + noiseOf(r), 0) / m, useSG = cfg.dn === "sg" || cfg.dn === "both";
+  // how wide the narrowest peaks are on this grid (in points): the automatic window is about 0.7 of that (peaks lose only ~1 % height)
+  const dxg = (xs[n - 1] - xs[0]) / Math.max(1, n - 1), fw = curves.flatMap(c => (c.sp.fit?.peaks || c.sp.peaks).map(p => p.w).filter(w => w > 0));
+  const fwhmPts = fw.length ? Math.min(...fw.sort((a, b) => a - b).slice(0, Math.max(1, Math.ceil(fw.length * 0.25)))) / dxg : NaN;
+  const sgAuto = Number.isFinite(fwhmPts) ? Math.max(5, Math.min(51, Math.round(fwhmPts * 0.7))) | 1 : 7;
+  const sgW = Number.isFinite(cfg.sgW) && cfg.sgW >= 3 ? Math.min(201, Math.round(cfg.sgW)) | 1 : sgAuto, sgP = cfg.sgP === 3 ? 3 : 2;
+  if (useSG) for (let i = 0; i < m; i++) X[i] = sgFilter(X[i], sgW, sgP);
   // (2) SVD
   const M = X.map(r => Float64Array.from(r)), mean = new Float64Array(n);
   if (cfg.center) {
@@ -2788,7 +2825,14 @@ function svdModel() {
   kInd = Math.min(kInd, r);
   const k99 = Math.min(r, (cum.findIndex(c => c >= 99) + 1) || r);
   const k = Number.isFinite(cfg.k) && cfg.k >= 1 ? Math.min(Math.round(cfg.k), r) : kInd;
-  return { ...base, xs, X, M, mean, nf, lo, hi, maxS, sv, lam, pct, cum, ind, rms, U, V, scores, r, kInd, k99, k, m, n, mEff, few: mEff < 4 };
+  // (1d) noise removal, part 2: rebuild the data from the mean and the k kept SVD components only; the rest (small singular values)
+  // is taken as noise. The NMF and the preview then use the rebuilt data; the SVD itself (and so the choice of k) does not change.
+  if (cfg.dn === "svd" || cfg.dn === "both") for (let i = 0; i < m; i++) {
+    const r = X[i];
+    for (let t = 0; t < n; t++) { let s = cfg.center ? mean[t] : 0; for (let j = 0; j < k; j++) s += scores[i][j] * V[j][t]; r[t] = s; }
+  }
+  const noise1 = X.reduce((s, r) => s + noiseOf(r), 0) / m;
+  return { ...base, noise0, noise1, sgW, sgP, sgAuto, fwhmPts, xs, X, M, mean, nf, lo, hi, maxS, sv, lam, pct, cum, ind, rms, U, V, scores, r, kInd, k99, k, m, n, mEff, few: mEff < 4 };
 }
 // (3) NMF by HALS (hierarchical alternating least squares) from an NNDSVD start; deterministic, cached on the data and k
 const NMF_CACHE = { key: "", res: null };
@@ -2906,7 +2950,7 @@ function renderSvdSet(all) {
 }
 // step 2: preprocessing settings
 function renderSvdPre(R) {
-  const cfg = S.svd, box = $("svdPre"), sigKey = [cfg.mode, cfg.align, cfg.norm, cfg.maxShift].join("|");
+  const cfg = S.svd, box = $("svdPre"), sigKey = [cfg.mode, cfg.align, cfg.norm, cfg.maxShift, cfg.dn, cfg.sgW, cfg.sgP].join("|");
   if (box.dataset.sig !== sigKey) {
     box.dataset.sig = sigKey;
     const opt = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("");
@@ -2918,7 +2962,22 @@ function renderSvdPre(R) {
         <span class="hint">試料の高さ・格子の伸び縮み・装置の校正で、ピーク全体が少しずれることがあります。ずれたままだと、物質は同じなのに見かけの成分が 1 つ増えます。</span></div>
       <div class="svdpre-item"><b>c. 強度の規格化</b><select data-svdk="norm">${opt(SVD_NORM, cfg.norm)}</select>
         <span class="hint">試料量や測定時間の違いで全体の強さが変わるときに使います。全体の強さの変化そのものを見たいときは「しない」にします。</span></div>
+      <div class="svdpre-item"><b>d. ノイズ除去</b><select data-svdk="dn">${opt(SVD_DN, cfg.dn)}</select>
+        <div class="svdrow" ${cfg.dn === "sg" || cfg.dn === "both" ? "" : "hidden"}>
+          <label class="f">窓の幅 (点)<input type="number" min="3" max="201" step="2" data-svdk="sgW" value="${Number.isFinite(cfg.sgW) ? cfg.sgW : ""}" placeholder="自動"></label>
+          <label class="f">多項式の次数<select data-svdk="sgP"><option value="2" ${cfg.sgP !== 3 ? "selected" : ""}>2 次</option><option value="3" ${cfg.sgP === 3 ? "selected" : ""}>3 次</option></select></label></div>
+        <span class="hint">平滑化は、前後の点に曲線を当てはめてギザギザをならします。窓を広げるほど滑らかになりますが、広げすぎるとピークが低く太くなります (窓はいちばん細いピークの幅より狭く)。SVD で再構成は、③で決めた成分だけでデータを作り直し、残りをノイズとして捨てます (④の NMF と上のグラフに使います)。</span>
+        <span class="hint" id="svdDnInfo"></span></div>
     </div>`;
+  }
+  const di = $("svdDnInfo");
+  if (di && R && !R.err) {
+    const wq = box.querySelector('[data-svdk="sgW"]');
+    if (wq && document.activeElement !== wq) wq.placeholder = `自動 (${R.sgAuto})`;
+    const on = cfg.dn !== "none", wide = (cfg.dn === "sg" || cfg.dn === "both") && Number.isFinite(R.fwhmPts) && R.sgW > 1.2 * R.fwhmPts;
+    di.innerHTML = `ノイズの大きさ (推定): ${sig(R.noise0, 3)}${on ? ` → <b>${sig(R.noise1, 3)}</b> (${R.noise0 > 0 ? Math.round(100 * (1 - R.noise1 / R.noise0)) : 0} % 減)` : ""}` +
+      (Number.isFinite(R.fwhmPts) ? `。細いピークの幅 ≈ ${sig(R.fwhmPts, 2)} 点` : "") +
+      (wide ? ` <span class="warnline">窓 (${R.sgW} 点) がピークの幅より広いため、ピークが低く太くなります。窓を狭くしてください。</span>` : "");
   }
   const mq = box.querySelector('[data-svdk="maxShift"]');
   if (R && !R.err && mq && document.activeElement !== mq) mq.placeholder = `自動 (${sig(R.maxS, 3)} ${UNIT(R.curves[0].sp.kind)})`;
@@ -3024,7 +3083,7 @@ function renderSvdCore() {
   const shifts = R.curves.filter(c => c.d).map(c => `${esc(specLabel(c.sp, "cond"))} ${c.d > 0 ? "−" : "+"}${sig(Math.abs(c.d), 3)}`);
   $("svdPreSum").innerHTML = `${R.m} スペクトル × ${R.n} 点 (${sig(R.lo, 5)}–${sig(R.hi, 5)} ${unit})。背景: ${esc(modeText(S.svd.mode))}${R.curves.some(c => c.est) ? " (フィット前のファイルは各ファイルのベースライン設定で推定)" : ""}。` +
     ` 横軸のずれ補正: ${esc(optText(SVD_ALIGN, S.svd.align))}${S.svd.align !== "none" ? (shifts.length ? ` (動かした量 [${unit}]: ${shifts.join("、")})` : " (ずれは見つかりませんでした)") : ""}。` +
-    ` 強度の規格化: ${esc(optText(SVD_NORM, S.svd.norm))}。` + (R.notes.length ? ` <span class="warnline">${R.notes.map(esc).join(" ")}</span>` : "") +
+    ` 強度の規格化: ${esc(optText(SVD_NORM, S.svd.norm))}。 ノイズ除去: ${esc(optText(SVD_DN, S.svd.dn))}${S.svd.dn === "sg" || S.svd.dn === "both" ? ` (窓 ${R.sgW} 点・${R.sgP} 次)` : ""}${S.svd.dn === "svd" || S.svd.dn === "both" ? ` (${R.k} 成分${S.svd.center ? " + 平均" : ""}で再構成)` : ""}。` + (R.notes.length ? ` <span class="warnline">${R.notes.map(esc).join(" ")}</span>` : "") +
     (R.skipped.length ? ` <span class="warnline">使えなかったもの: ${esc(R.skipped.join(", "))}</span>` : "");
   // step 3: SVD
   renderSvdCard(R);
@@ -3103,7 +3162,7 @@ const onSvdSetting = e => {
     t.checked ? cur.add(id) : cur.delete(id);
     cfg.samples = all.map(sp => sp.id).filter(x => cur.has(x));
   } else if (t.dataset.svdk === "center") cfg.center = t.checked;
-  else if (["mode", "align", "norm", "conc"].includes(t.dataset.svdk)) cfg[t.dataset.svdk] = t.value;
+  else if (["mode", "align", "norm", "conc", "dn"].includes(t.dataset.svdk)) cfg[t.dataset.svdk] = t.value;
   else if (t.dataset.svdk) { const v = parseFloat(t.value); cfg[t.dataset.svdk] = Number.isFinite(v) ? v : NaN; }
   else return;
   renderSvd();
@@ -3646,6 +3705,8 @@ function xlSvdSheet(wb, R) {
   N.add("背景 (縦軸の値)", modeText(S.svd.mode) + (R.curves.some(c => c.est) ? " (フィット前のファイルは各ファイルのベースライン設定で推定)" : ""));
   N.add("横軸のずれ補正", optText(SVD_ALIGN, S.svd.align) + (S.svd.align !== "none" ? ` (最大 ${sig(R.maxS, 3)})` : ""));
   N.add("強度の規格化", optText(SVD_NORM, S.svd.norm));
+  N.add("ノイズ除去", optText(SVD_DN, S.svd.dn) + (S.svd.dn === "sg" || S.svd.dn === "both" ? ` (Savitzky–Golay 窓 ${R.sgW} 点・${R.sgP} 次)` : "") + (S.svd.dn === "svd" || S.svd.dn === "both" ? ` (${R.k} 成分${S.svd.center ? " + 平均" : ""}で再構成)` : ""));
+  N.add("ノイズの大きさ (推定)", `${sig(R.noise0, 3)} → ${sig(R.noise1, 3)}`);
   N.add("■ SVD");
   N.add("平均を引く", S.svd.center ? "する" : "しない");
   N.add("推定成分数 (IND 法)", R.kInd);
@@ -3837,6 +3898,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
   S.svd = { ...svdDefaults(), samples: Array.isArray(sv.samples) ? ids(sv.samples) : null, mode: MODE_OPTS.some(([v]) => v === sv.mode) ? sv.mode : "base",
     xMin: numOr(sv.xMin), xMax: numOr(sv.xMax), center: sv.center == null ? true : !!sv.center, k: numOr(sv.k), kn: numOr(sv.kn), maxShift: numOr(sv.maxShift),
     align: SVD_ALIGN.some(([v]) => v === sv.align) ? sv.align : "none", norm: SVD_NORM.some(([v]) => v === sv.norm) ? sv.norm : "none", conc: sv.conc === "abs" ? "abs" : "frac",
+    dn: SVD_DN.some(([v]) => v === sv.dn) ? sv.dn : "none", sgW: sv.sgW != null && Number.isFinite(+sv.sgW) && +sv.sgW >= 3 ? Math.min(201, Math.round(+sv.sgW)) | 1 : NaN, sgP: +sv.sgP === 3 ? 3 : 2,
     names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [],
     tr: { by: sv.tr?.by === "phase" ? "phase" : "comp", qty: SVD_TQ.some(([v]) => v === sv.tr?.qty) ? sv.tr.qty : "area", line: sv.tr?.line !== false },
     tfigs: Object.fromEntries(Object.entries(sv.tfigs && typeof sv.tfigs === "object" ? sv.tfigs : {}).filter(([k]) => /^[cp]\d+$/.test(k)).map(([k, o]) => [k, { ...reviveTrend(o), key: k }])) };
@@ -4338,7 +4400,10 @@ const TIP_SEL = [
   ["[data-svdk=norm]", "各スペクトルの強度を、面積または最大値でそろえます。試料量や測定時間の違いを消したいときに使います。"],
   ["[data-svdk=center]", "全スペクトルの平均を引いてから SVD します。試料間で変わった部分だけを見るので、成分の数を決めやすくなります。"],
   ["[data-svdk=k]", "SVD で使う変化の成分の数です。空欄なら IND 法の推定値を使います。"],
-  ["[data-svdk=kn]", "NMF で取り出す純粋成分の数です。空欄なら ③ の数から自動で決めます (平均を引いたときは +1)。"],
+  ["[data-svdk=dn]", "前処理でノイズを減らします。平滑化 (Savitzky–Golay) は各スペクトルのギザギザをならし、SVD で再構成は③で決めた成分以外をノイズとして捨てます。"],
+  ["[data-svdk=sgW]", "平滑化で一度に使う点の数 (奇数) です。大きいほど滑らかですが、いちばん細いピークの幅 (点) より狭くしてください。"],
+  ["[data-svdk=sgP]", "窓の中で当てはめる多項式の次数です。3 次のほうがピークの形を保ちやすく、2 次のほうが強くならします。"],
+  ["[data-svdk=kn]","NMF で取り出す純粋成分の数です。空欄なら ③ の数から自動で決めます (平均を引いたときは +1)。"],
   ["[data-svdk=conc]", "含有率のグラフを、強度の割合 % で描くか、強度 (含有量の目安) で描くかを選びます。"],
   [".svdtoc a", "その手順の場所へ移動します。"],
   ["[data-svdb=ph]", "対象のピークに付ける (または外す) 相・化合物です。"],
