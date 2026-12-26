@@ -349,6 +349,17 @@ button.primary-soft { border-color: var(--accent); color: var(--accent); font-we
 .warnline { color: var(--warn); }
 .svdbulk { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--line, #d9dee5); border-radius: 8px; background: color-mix(in srgb, var(--accent, #3b82c4) 5%, transparent); }
 .svdbulk-t { align-self: center; }
+.svdtoc { position: sticky; top: var(--tabs-h, 44px); z-index: 5; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 0; margin: 0 0 8px; background: var(--bg, #f3f5f7); }
+.svdtoc a { font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--line, #d9dee5); border-radius: 999px; background: var(--panel, #fff); color: inherit; text-decoration: none; }
+.svdtoc a:hover { border-color: var(--accent); color: var(--accent); }
+.svdstep { scroll-margin-top: 100px; }
+.svdpre { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px 16px; margin: 4px 0 10px; }
+.svdpre-item { display: grid; gap: 6px; align-content: start; padding: 10px 12px; border: 1px solid var(--line, #d9dee5); border-radius: 8px; }
+.svdpre-item .hint { font-size: 12px; }
+#svdPrePlot { height: 460px; }
+.partmark { font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+#svdPeaks small.corr { color: var(--muted); font-weight: 400; }
+#svdPeaks small.corr.neg { color: #c4504f; }
 .svdbulk input[type=number] { width: 5em; }
 .svdbulk .inl { display: flex; gap: 6px; align-items: center; }
 .svdbulk .chk { align-self: center; display: inline-flex; gap: 4px; align-items: center; }
@@ -432,6 +443,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
 .phsw { font-size: 13px; line-height: 1; }
 .svdrow { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin: 6px 0; }
 .svdrow .f { width: 11em; }
+#nmfSet .svdrow .f { width: 15em; }
 .svdgraphs { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 14px; margin: 10px 0 0; }
 .svdgraphs .cplot { height: 440px; }
 /* SVD page: a how-to box, then four numbered steps, each in its own card */
@@ -848,55 +860,73 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
   <!-- ===== singular value decomposition ===== -->
   <section id="viewSvd" hidden aria-labelledby="svdTitle">
     <div class="tblhead">
-      <h2 id="svdTitle">特異値解析 (SVD)</h2>
+      <h2 id="svdTitle">特異値解析 (前処理 → SVD → NMF)</h2>
       <div class="btns"><button id="svdGuideBtn" type="button" aria-expanded="true" aria-controls="svdGuide">やり方を隠す</button><button id="xlsxSvd" type="button" data-xlsx="svd">特異値解析を Excel に出力</button></div>
     </div>
+    <nav class="svdtoc" aria-label="特異値解析の手順">
+      <a href="#svdS1">① データ</a><a href="#svdS2">② 前処理</a><a href="#svdS3">③ 成分の数 (SVD)</a><a href="#svdS4">④ 純粋成分 (NMF)</a><a href="#svdS5">⑤ ピークの帰属</a><a href="#svdS6">⑥ ピークの変化</a><a href="#svdS7">⑦ 帰属付きスペクトル</a>
+    </nav>
     <div class="svdguide" id="svdGuide">
-      <div class="svdguide-head"><b>特異値解析のやり方</b><span>何本かのスペクトルが「いくつの成分 (相・化合物) の混ざり具合で説明できるか」を調べる方法です。</span></div>
+      <div class="svdguide-head"><b>やり方</b><span>何本かのスペクトルが「いくつの相・化合物の混ざり具合で説明できるか」を調べ、それぞれの純粋なスペクトルと含有率を取り出します。XRD・IR・ラマン・UV-Vis など、どのスペクトルでも同じ手順です。</span></div>
       <ol class="svdguide-steps">
-        <li><b>データを選ぶ</b> ― 比べたいスペクトル (例: 反応時間 0, 1, 3, 6, 24 h) を 3 本以上選びます。試料の間で変化を見たいなら「平均スペクトルを引く」をオンにします。</li>
-        <li><b>成分の数を決める</b> ― 特異値のグラフで、急に小さくなる手前までが意味のある成分です。アプリの推定 (IND 法) を目安に、「使う成分の数」を決めます。</li>
-        <li><b>成分に名前を付ける</b> ― 成分スペクトルの形 (どこにピークがあるか) と、スコアの変化 (時間とともに増えるか減るか) を見て、「product1」「原料」などの名前を付けます。</li>
-        <li><b>ピークを帰属する</b> ― 表で、各ピークがどの成分と一緒に増減するかを見ます。同じ成分と強く関係するピークどうしは、同じ相・化合物に由来する可能性があります。チェックで相・化合物を帰属します。</li>
-        <li><b>成分ごとにピークの変化を見る</b> ― 成分 (または相・化合物) ごとのグラフで、そこに属するピークの面積や位置が条件 (例: 反応時間) とともにどう変わるかを確かめます。</li>
-        <li><b>帰属の印を付けたスペクトルで比べる</b> ― 帰属した相・化合物の印を付けたまま、スペクトルを重ねて比べ、図として保存します。</li>
+        <li><b>データを選ぶ</b> ― 比べたいスペクトル (例: 反応時間 0, 1, 3, 6, 24 h) を選びます。<b>5 本以上</b>あると結果が安定します。</li>
+        <li><b>前処理</b> ― 精度を決めるいちばん大事な段階です。背景 (ベースライン) を引き、横軸のずれをそろえ、必要なら強度を規格化します。下の「前処理後のスペクトル」で、ピークの位置がそろっているか確かめてください。</li>
+        <li><b>成分の数を決める (SVD)</b> ― 特異値を対数で描いたグラフで、急に小さくなる手前までが意味のある成分です。類似度マップでは、似たスペクトルどうしが近くに並びます。</li>
+        <li><b>純粋成分を取り出す (NMF)</b> ― 決めた数で、負の値を含まない「純粋成分のスペクトル」と「各スペクトルの含有率」を求めます。ピーク位置を文献値と照らして、「ZIF-8」「product1」などの名前を付けます。</li>
+        <li><b>ピークを帰属する</b> ― 各ピークの強度のうち、どの純粋成分が何 % を占めるかが表に出ます。「まとめて帰属」で一度に帰属できます。</li>
+        <li><b>ピークの変化を見る</b> ― 成分 (または相) ごとに、ピークの面積や位置が条件とともにどう変わるかを描きます。</li>
+        <li><b>帰属付きスペクトル</b> ― 帰属の印を付けたまま、スペクトルを重ねて比べ、図として保存します。</li>
       </ol>
-      <p class="hint">はじめに「データの条件」(各データで何を変えたか) を決めておくと、スコアや⑤のグラフの横軸がその値になります。</p>
       <div class="svdguide-read">
-        <div><b>特異値のグラフ</b>大きい順に並んだ「成分の大きさ」。左の数点だけ大きく、あとは低く平らになるのが典型で、平らな部分はノイズです。</div>
-        <div><b>成分スペクトル</b>各成分がどの位置にピークを持つか。上向き・下向きの両方が出ることがあり、下向きは「その成分が増えると減るピーク」です。</div>
-        <div><b>スコア</b>各スペクトルにその成分がどれだけ含まれるか。横軸を時間にしておくと、成分の増減がそのまま見えます。</div>
+        <div><b>SVD (特異値分解)</b>成分の「数」を客観的に決めるための方法。成分スペクトルは数学的な軸で負の値を含むため、物質のスペクトルとしては読みません。</div>
+        <div><b>NMF (非負値行列因子分解)</b>スペクトルも含有率も 0 以上という条件で分ける方法。純物質のスペクトルと、その量の変化として読めます。</div>
+        <div><b>含有率 %</b>各成分が全体の強度に占める割合です。相ごとに散乱・吸収の強さが違うため、重量 % とは一致しません (比べるには標準試料での校正が必要です)。</div>
       </div>
-      <p class="hint">注意: 成分スペクトルは数学的に分けた成分で、純物質のスペクトルそのものとは限りません。帰属は文献値や標準試料と照らして確かめてください。</p>
+      <p class="hint">はじめに「データの条件」(各データで何を変えたか) を決めておくと、含有率やピークの変化のグラフの横軸がその値になります。</p>
     </div>
 
-    <div class="svdstep">
+    <div class="svdstep" id="svdS1">
       <h3><span class="stepno">1</span>解析するデータを選ぶ</h3>
       <p class="condline" id="svdCond"></p>
       <div id="svdSet"></div>
     </div>
 
-    <div class="svdstep">
-      <h3><span class="stepno">2</span>成分の数を決める</h3>
+    <div class="svdstep" id="svdS2">
+      <h3><span class="stepno">2</span>前処理 (背景・横軸のずれ・強度)</h3>
+      <div id="svdPre"></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">前処理後のスペクトル (縦にずらして表示。ピークの位置がそろっているか確かめます)</span><span class="savebar" data-target="svdPrePlot" data-base="前処理後のスペクトル"></span></div><div id="svdPrePlot" class="cplot"></div></div>
+      <p class="cmp-sum" id="svdPreSum"></p>
+    </div>
+
+    <div class="svdstep" id="svdS3">
+      <h3><span class="stepno">3</span>成分の数を決める (SVD)</h3>
       <div class="svdk">
         <div class="svdk-card" id="svdKCard"></div>
         <div class="plotbox svdk-plot"><div class="figbar"><span class="figbar-t">特異値 (大きい順、縦軸は対数)</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div></div>
       </div>
       <p class="cmp-sum" id="svdSum"></p>
-      <details class="sub"><summary>数値の表 (特異値・寄与率・IND・残差)</summary><div class="tblwrap"><table id="svdTbl"></table></div></details>
+      <div class="svdgraphs">
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">類似度マップ (特異成分 1・2 のスコア。近いほど似たスペクトル)</span><span class="savebar" data-target="svdMap" data-base="類似度マップ"></span></div><div id="svdMap" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコアの変化 (条件に対して)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+      </div>
+      <details class="sub"><summary>特異成分のスペクトルと数値の表 (特異値・寄与率・IND・残差)</summary>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">特異成分のスペクトル (縦にずらして表示。負の値を含む数学的な成分です)</span><span class="savebar" data-target="svdComp" data-base="特異成分"></span></div><div id="svdComp" class="cplot"></div></div>
+        <div class="tblwrap"><table id="svdTbl"></table></div></details>
     </div>
 
-    <div class="svdstep">
-      <h3><span class="stepno">3</span>成分に名前を付けて、形と変化を見る</h3>
+    <div class="svdstep" id="svdS4">
+      <h3><span class="stepno">4</span>純粋成分を取り出す (NMF)</h3>
+      <div id="nmfSet"></div>
       <div id="svdComps"></div>
       <div class="svdgraphs">
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">成分スペクトル (どこにピークを持つか)</span><span class="savebar" data-target="svdComp" data-base="成分スペクトル"></span></div><div id="svdComp" class="cplot"></div></div>
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコア (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">純粋成分のスペクトル (縦にずらして表示。最大 = 1)</span><span class="savebar" data-target="nmfSpec" data-base="純粋成分のスペクトル"></span></div><div id="nmfSpec" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">含有率 (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="nmfConc" data-base="含有率"></span></div><div id="nmfConc" class="cplot"></div></div>
       </div>
+      <p class="cmp-sum" id="nmfSum"></p>
     </div>
 
-    <div class="svdstep">
-      <h3><span class="stepno">4</span>ピークを相・化合物に帰属する</h3>
+    <div class="svdstep" id="svdS5">
+      <h3><span class="stepno">5</span>ピークを相・化合物に帰属する</h3>
       <p class="hint" id="svdPeakHint"></p>
       <div class="phasebox" data-phasebox="svd"></div>
       <div class="svdbulk" id="svdBulk"></div>
@@ -904,15 +934,15 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
     </div>
 
     <div id="svdGraphs">
-      <div class="svdstep">
-        <h3><span class="stepno">5</span>成分ごとに、ピークの変化を見る</h3>
-        <p class="hint">成分 (または帰属した相・化合物) ごとに 1 つのグラフを作り、そこに属するピークの変化を同じグラフに描きます。横軸は「データの条件」で決めた値です。逆に動くピーク (相関が負) は破線で描きます。</p>
+      <div class="svdstep" id="svdS6">
+        <h3><span class="stepno">6</span>成分ごとに、ピークの変化を見る</h3>
+        <p class="hint">純粋成分 (または帰属した相・化合物) ごとに 1 つのグラフを作り、そこに属するピークの変化を同じグラフに描きます。横軸は「データの条件」で決めた値です。その成分の含有率と逆に動くピーク (相関が負) は破線で描きます。</p>
         <div class="svdtrbar" id="svdTrBar"></div>
         <div id="svdTrends" class="svdtrends"></div>
       </div>
-      <div class="svdstep">
-        <h3><span class="stepno">6</span>帰属の印を付けたスペクトルで比べる</h3>
-        <p class="hint">④で帰属した相・化合物の印 (点線と記号) を付けたまま、スペクトルを重ねて比べます。設定は「全データ比較解析」のスペクトルの図と同じです。</p>
+      <div class="svdstep" id="svdS7">
+        <h3><span class="stepno">7</span>帰属の印を付けたスペクトルで比べる</h3>
+        <p class="hint">⑤で帰属した相・化合物の印 (点線と記号) を付けたまま、スペクトルを重ねて比べます。設定は「全データ比較解析」のスペクトルの図と同じです。</p>
         <div id="sfList" class="figlist"></div>
         <div class="btns"><button id="sfigAdd" type="button">＋ 図を追加</button></div>
       </div>
@@ -1052,6 +1082,15 @@ const S = { specs: [], activeId: null, view: "spec", nextSpecId: 1, nextPeakId: 
 
 /* ---------- parsing ---------- */
 function decode(buf) {
+  const b = new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer || buf);
+  // UTF-16 (some instruments write it): a byte-order mark, or every other byte 0 in the first part
+  if (b.length >= 2 && ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff))) return new TextDecoder(b[0] === 0xff ? "utf-16le" : "utf-16be").decode(buf);
+  if (b.length >= 8) {
+    let ev = 0, od = 0; const L = Math.min(b.length, 400) & ~1;
+    for (let i = 0; i < L; i += 2) { if (b[i] === 0) ev++; if (b[i + 1] === 0) od++; }
+    if (od > L / 2 * 0.6 && ev < L / 2 * 0.1) return new TextDecoder("utf-16le").decode(buf);
+    if (ev > L / 2 * 0.6 && od < L / 2 * 0.1) return new TextDecoder("utf-16be").decode(buf);
+  }
   try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); }
   catch { return new TextDecoder("shift_jis").decode(buf); }
 }
@@ -1068,15 +1107,18 @@ function parseMeta(text) {
   return meta;
 }
 function parseTable(lines) {
-  let delim = null;
-  for (const l of lines) {
-    const t = l.trim();
-    if (!/^["']?[-+]?\.?\d/.test(t)) continue;
-    delim = t.includes("\t") ? "\t" : t.includes(",") ? "," : t.includes(";") ? ";" : "ws";
-    break;
+  // the delimiter that turns the most lines into "number, number, …" (so a header line that starts with a date does not decide it);
+  // with ";" / tab / spaces a decimal comma (10,5) is read as 10.5
+  const splitBy = (t, dl) => (dl === "ws" ? t.split(/\s+/) : t.split(dl)).map(f => f.trim().replace(/^["']|["']$/g, "").trim());
+  const dec = (f, dl) => (dl !== "," && /^[-+]?\d*,\d+([eE][-+]?\d+)?$/.test(f) ? f.replace(",", ".") : f);
+  let delim = null, bestN = 0;
+  for (const dl of ["\t", ",", ";", "ws"]) {
+    let n = 0;
+    for (const l of lines) { const t = l.trim(); if (!t) continue; const f = splitBy(t, dl); if (f.length >= 2 && isNum(dec(f[0], dl)) && isNum(dec(f[1], dl))) n++; }
+    if (n > bestN) { bestN = n; delim = dl; }
   }
   if (!delim) return null;
-  const split = t => (delim === "ws" ? t.split(/\s+/) : t.split(delim)).map(f => f.trim().replace(/^["']|["']$/g, "").trim());
+  const split = t => splitBy(t, delim).map(f => dec(f, delim));
   const rows = [];
   let header = null, lastText = null;
   for (const l of lines) {
@@ -1190,6 +1232,7 @@ function smooth(y) { // 5-point Savitzky–Golay (quadratic)
 }
 function arrMax(a) { let m = -Infinity; for (const v of a) if (v > m) m = v; return m; }
 function arrMin(a) { let m = Infinity; for (const v of a) if (v < m) m = v; return m; }
+function median(a) { const s = Float64Array.from(a).sort(), h = s.length >> 1; return !s.length ? NaN : s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; }
 
 /* ---------- peak shapes ---------- */
 function pv(x, h, c, w, eta) {
@@ -1207,7 +1250,11 @@ function areaGrad(model, h, w, eta) { // d(area)/d(h, c, w[, eta])
 function defaultSt(kind, x) {
   const d = { xrd: { lam: 5, maxw: 0.6, revx: false }, ir: { lam: 8, maxw: 60, revx: true }, generic: { lam: 6, maxw: NaN, revx: false } }[kind];
   let lo = x[0], hi = x[x.length - 1];
-  if (kind === "ir") { lo = Math.max(lo, 600); hi = Math.min(hi, 1800); }
+  if (kind === "ir") { // the fingerprint region by default, unless the data hardly cover it (then all of the data)
+    const a = Math.max(lo, 600), b = Math.min(hi, 1800);
+    let n = 0; for (const v of x) if (v >= a && v <= b) n++;
+    if (b > a && n >= 20) { lo = a; hi = b; }
+  }
   return { xmin: +lo.toPrecision(6), xmax: +hi.toPrecision(6), invert: false, bl: "als", lam: d.lam, p: 0.01, model: "pvoigt", prom: 5, maxw: d.maxw, revx: d.revx };
 }
 function dataRange(sp) {
@@ -1256,7 +1303,12 @@ function estimateAt(x, ys, c, maxw) {
   return { c: x[ip], h: h > 0 ? h : (arrMax(ys) - arrMin(ys)) * 0.01, w };
 }
 function detect(x, yc, st) {
-  const ys = smooth(yc), n = ys.length, minProm = (st.prom || 5) / 100 * (arrMax(ys) - arrMin(ys)), found = [];
+  const ys = smooth(yc), n = ys.length, found = [];
+  // noise level from the point-to-point differences of the raw curve (robust: median absolute difference); a peak must also stand
+  // well above it, so a flat, noisy file does not give dozens of "peaks"
+  const dif = []; for (let i = 1; i < yc.length; i++) dif.push(Math.abs(yc[i] - yc[i - 1]));
+  const noise = dif.length ? median(dif) * 1.4826 / Math.SQRT2 : 0;
+  const minProm = Math.max((st.prom || 5) / 100 * (arrMax(ys) - arrMin(ys)), 4 * noise);
   for (let i = 1; i < n - 1; i++) {
     if (!(ys[i] > ys[i - 1] && ys[i] >= ys[i + 1])) continue;
     let lmin = ys[i], rmin = ys[i];
@@ -1455,6 +1507,9 @@ function makeSpec(d, fallbackValue) {
     peaks: [], refId: null, fit: null, sample: false };
   setY(sp, 1);
   sp.st = defaultSt(sp.kind, sp.x);
+  // transmittance (%T) data: absorptions are dips, so they are turned upward for detection and fitting
+  const head = [...(d.colNames || []), ...Object.keys(d.meta || {}), ...Object.values(d.meta || {})].join(" ");
+  if (sp.kind === "ir" && /%\s*T\b|transmittance|透過率|透過/i.test(head) && !/absorbance|吸光度|ABS\b/i.test(head)) sp.st.invert = true;
   return sp;
 }
 const activeSpec = () => S.specs.find(s => s.id === S.activeId) || null;
@@ -1491,7 +1546,18 @@ function detectSpec(sp) {
   const { x, y } = working(sp.st, sp);
   if (x.length < 5) { sp.peaks = []; return 0; }
   const { guess } = prelim(x, y, sp.st);
+  const old = (sp.fit?.peaks || sp.peaks).map(p => ({ c: p.c, w: p.w, src: sp.peaks.find(q => q.id === p.id) || p })).filter(o => o.src && (o.src.name || o.src.phases?.length));
   sp.peaks = detect(x, Float64Array.from(y, (v, i) => v - guess[i]), sp.st).map(p => ({ id: S.nextPeakId++, ...p, eta: 0.5 }));
+  // names and phase assignments move to the new peak at (nearly) the same place, so detecting again does not wipe them
+  const tol = parseFloat($("gtol")?.value) || 0, taken = new Set();
+  for (const o of old.sort((a, b) => a.c - b.c)) {
+    let best = null, bd = Infinity;
+    for (const p of sp.peaks) { const d = Math.abs(p.c - o.c); if (!taken.has(p) && d < bd) { bd = d; best = p; } }
+    if (!best || bd > Math.max(tol, 0.5 * Math.max(o.w || 0, best.w || 0))) continue;
+    taken.add(best);
+    if (o.src.name) best.name = o.src.name;
+    if (o.src.phases?.length) best.phases = o.src.phases.slice();
+  }
   sp.refId = null; sp.fit = null;
   applyGlobalRef(sp);
   return sp.peaks.length;
@@ -1797,24 +1863,26 @@ function renderRefLine(sp) {
 // Peaks of different files are the same peak when their centres differ by at most max(tolerance, half the wider FWHM),
 // or when they carry the same name the user gave them (then up to 5× that distance). Each file's peaks are matched one-to-one,
 // nearest pairs first, so a file never puts two peaks in one column and a slow drift cannot chain unrelated peaks together.
-function buildGroups(specs, tol) {
+// shiftOf(sp) (optional): how far that file's x axis is off; peaks are then matched at c − shift (the multivariate page's alignment)
+function buildGroups(specs, tol, shiftOf) {
   const gs = [];
   const add = (g, sp, p) => {
-    g.map.set(sp.id, p); g.sum += p.c; g.wsum += p.w; g.mean = g.sum / g.map.size; g.w = g.wsum / g.map.size;
-    g.lo = Math.min(g.lo, p.c); g.hi = Math.max(g.hi, p.c);
+    const c = p.c - (shiftOf ? shiftOf(sp) || 0 : 0);
+    g.map.set(sp.id, p); g.sum += c; g.wsum += p.w; g.mean = g.sum / g.map.size; g.w = g.wsum / g.map.size;
+    g.lo = Math.min(g.lo, c); g.hi = Math.max(g.hi, c);
     const nm = customName(sp, p.id); if (nm) g.names.add(nm);
   };
   for (const sp of specs) {
-    const peaks = sp.fit.peaks, pairs = [];
+    const peaks = sp.fit.peaks, pairs = [], sh = shiftOf ? shiftOf(sp) || 0 : 0;
     peaks.forEach((p, i) => gs.forEach((g, j) => {
-      const d = Math.abs(p.c - g.mean), thr = Math.max(tol, 0.5 * Math.max(p.w, g.w));
+      const d = Math.abs(p.c - sh - g.mean), thr = Math.max(tol, 0.5 * Math.max(p.w, g.w));
       const nm = customName(sp, p.id), sameName = !!nm && g.names.has(nm);
       if (d <= thr || (sameName && d <= 5 * thr)) pairs.push({ i, j, d: sameName ? d - 1e9 : d }); // a shared name wins first
     }));
     pairs.sort((a, b) => a.d - b.d);
     const usedP = new Set(), usedG = new Set();
     for (const { i, j } of pairs) { if (usedP.has(i) || usedG.has(j)) continue; usedP.add(i); usedG.add(j); add(gs[j], sp, peaks[i]); }
-    peaks.forEach((p, i) => { if (!usedP.has(i)) { const g = { map: new Map(), sum: 0, wsum: 0, mean: p.c, w: p.w, lo: p.c, hi: p.c, names: new Set() }; add(g, sp, p); gs.push(g); } });
+    peaks.forEach((p, i) => { if (!usedP.has(i)) { const g = { map: new Map(), sum: 0, wsum: 0, mean: p.c - sh, w: p.w, lo: Infinity, hi: -Infinity, names: new Set() }; add(g, sp, p); gs.push(g); } });
   }
   gs.sort((a, b) => a.mean - b.mean);
   for (const g of gs) { // column name = the most common peak name in the column
@@ -3594,18 +3662,28 @@ document.addEventListener("click", e => {
   } else if (act === "sync") syncPhases();
 });
 
-/* ---------- singular value decomposition of a set of spectra ---------- */
-// The chosen spectra (one y scale) on a common x grid form M (spectra × points). M = U·Σ·Vᵀ, from the eigen-decomposition of the
-// small matrix M·Mᵀ (Jacobi). The number of large singular values estimates how many independently varying components
-// (phases / compounds) the set holds: Malinowski's indicator function IND and the 99 % cumulative share are given as guides.
-// Component spectra = columns of V (unit length); scores = U·Σ (so M ≈ scores · Vᵀ).
-// tr: the peak graphs of step 5 (grouped by component or by assigned phase, which quantity, joined by lines);
+/* ---------- multivariate analysis of a set of spectra: preprocessing → SVD (how many components) → NMF (pure components) ---------- */
+// The usual chemometrics flow. (1) Preprocessing: y scale (raw / baseline removed / reference-normalized), x-shift alignment (to the
+// reference peak position, or by cross-correlation with the mean pattern), intensity normalization (area or maximum = 1), all on one
+// common grid. (2) SVD of that matrix M (spectra × points; optionally mean-centred) = U·Σ·Vᵀ, from the eigen-decomposition of the
+// small matrix M·Mᵀ (Jacobi): the number of large singular values estimates how many independently varying components there are
+// (Malinowski's IND, with one degree of freedom less after mean-centring, and the 99 % cumulative share). SVD components are an
+// orthogonal basis with negative parts, so they are not spectra of substances. (3) NMF (non-negative matrix factorization, HALS
+// updates from an NNDSVD start) with that number of components: X ≈ W·H with W, H ≥ 0, i.e. non-negative "pure component" spectra H
+// and each spectrum's content W, which read as phases / compounds and their amounts. Names typed by the user belong to these.
+// tr: the peak graphs (grouped by component or by assigned phase, which quantity, joined by lines);
 // tfigs: each of those graphs' own settings, keyed "c<component index>" or "p<phase id>" ("p0" = not assigned)
-const svdDefaults = () => ({ samples: null, mode: "raw", xMin: NaN, xMax: NaN, center: false, k: NaN, names: [], tr: { by: "comp", qty: "area", line: true }, tfigs: {} });
+const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", center: true, k: NaN, kn: NaN, names: [], conc: "frac",
+  tr: { by: "comp", qty: "area", line: true }, tfigs: {} });
 S.svd = svdDefaults();
-// a component's display name: what the user typed (e.g. "product1"), else "成分 1"
+// a (pure, NMF) component's display name: what the user typed (e.g. "product1"), else "成分 1"
 const compCustom = j => (S.svd.names?.[j] || "").trim();
 const compName = j => compCustom(j) || `成分 ${j + 1}`;
+const svdCompName = j => `特異成分 ${j + 1}`;
+const SVD_ALIGN = [["none", "補正しない"], ["ref", "基準ピーク (Si など) の位置にそろえる"], ["xcorr", "全体の形が最もよく重なるようにずらす (相互相関)"]];
+const SVD_NORM = [["none", "しない"], ["sum", "面積 (範囲内の合計) を 1 にそろえる"], ["max", "最大値を 1 にそろえる"]];
+const SVD_CONC = [["frac", "割合 % (強度の比)"], ["abs", "強度 (含有量の目安)"]];
+const optText = (list, v) => (list.find(o => o[0] === v) || list[0])[1];
 function jacobiEig(A) { // symmetric n×n → eigenvalues and eigenvectors (columns of vecs)
   const n = A.length, a = A.map(r => Float64Array.from(r)), v = Array.from({ length: n }, (_, i) => { const r = new Float64Array(n); r[i] = 1; return r; });
   let scale = 0;
@@ -3624,34 +3702,13 @@ function jacobiEig(A) { // symmetric n×n → eigenvalues and eigenvectors (colu
   }
   return { vals: a.map((r, i) => r[i]), vecs: v };
 }
-function svdModel() {
-  const cfg = S.svd, all = sortedSpecs(), chosen = cfg.samples === null ? all : all.filter(sp => cfg.samples.includes(sp.id));
-  const skipped = [], curves = [];
-  for (const sp of chosen) {
-    const c = curveOf(sp, cfg.mode);
-    if (c.err || !c.x?.length) skipped.push(`${sp.name} (${c.err || "データなし"})`); else curves.push({ sp, x: c.x, y: c.y });
-  }
-  const base = { chosen, skipped, curves };
-  if (curves.length < 2) return { ...base, err: "解析できるスペクトルが 2 つ以上必要です。" };
-  let lo = -Infinity, hi = Infinity;
-  for (const c of curves) { lo = Math.max(lo, Math.min(c.x[0], c.x[c.x.length - 1])); hi = Math.min(hi, Math.max(c.x[0], c.x[c.x.length - 1])); }
-  if (Number.isFinite(cfg.xMin)) lo = Math.max(lo, cfg.xMin);
-  if (Number.isFinite(cfg.xMax)) hi = Math.min(hi, cfg.xMax);
-  if (!(hi > lo)) return { ...base, err: "すべてのスペクトルが重なる範囲がありません。範囲を見直してください。" };
-  const xs = Float64Array.from(Array.from(curves[0].x).filter(v => v >= lo && v <= hi).sort((a, b) => a - b));
-  const m = curves.length, n = xs.length;
-  if (n < m + 2) return { ...base, err: "範囲内の測定点が少なすぎます。" };
-  const M = curves.map(c => interpAt(c.x, c.y, xs)), mean = new Float64Array(n);
-  if (cfg.center) {
-    for (let j = 0; j < n; j++) { let s = 0; for (let i = 0; i < m; i++) s += M[i][j]; mean[j] = s / m; }
-    for (const r of M) for (let j = 0; j < n; j++) r[j] -= mean[j];
-  }
-  const G = Array.from({ length: m }, () => new Float64Array(m));
+// SVD of rows M (m × n) through the m × m Gram matrix: singular values (descending), U columns, V rows (unit length)
+function svdRows(M) {
+  const m = M.length, n = M[0].length, G = Array.from({ length: m }, () => new Float64Array(m));
   for (let i = 0; i < m; i++) for (let k = i; k < m; k++) { let s = 0; const a = M[i], b = M[k]; for (let j = 0; j < n; j++) s += a[j] * b[j]; G[i][k] = G[k][i] = s; }
   const E = jacobiEig(G), order = E.vals.map((v, i) => i).sort((a, b) => E.vals[b] - E.vals[a]);
-  const lam = order.map(i => Math.max(E.vals[i], 0)), sv = lam.map(Math.sqrt), total = lam.reduce((a, b) => a + b, 0) || 1;
-  const r = sv.filter(s => s > sv[0] * 1e-10).length;
-  const U = [], V = [], scores = curves.map(() => []);
+  const lam = order.map(i => Math.max(E.vals[i], 0)), sv = lam.map(Math.sqrt);
+  const r = sv.filter(s => s > sv[0] * 1e-10).length, U = [], V = [];
   for (let j = 0; j < r; j++) {
     const u = Float64Array.from(E.vecs, row => row[order[j]]), vj = new Float64Array(n);
     for (let i = 0; i < m; i++) { const ui = u[i], Mi = M[i]; for (let t = 0; t < n; t++) vj[t] += ui * Mi[t]; }
@@ -3659,41 +3716,244 @@ function svdModel() {
     let big = 0; for (let t = 0; t < n; t++) if (Math.abs(vj[t]) > Math.abs(big)) big = vj[t];
     if (big < 0) { for (let t = 0; t < n; t++) vj[t] = -vj[t]; for (let i = 0; i < m; i++) u[i] = -u[i]; } // sign: the largest point of each component spectrum is positive
     U.push(u); V.push(vj);
-    for (let i = 0; i < m; i++) scores[i][j] = u[i] * sv[j];
   }
+  return { lam, sv, r, U, V };
+}
+// Pearson correlation over the pairs where both values are numbers; n = pairs used
+function corrN(a, b) {
+  const A = [], B = [];
+  for (let i = 0; i < a.length; i++) if (Number.isFinite(a[i]) && Number.isFinite(b[i])) { A.push(a[i]); B.push(b[i]); }
+  const n = A.length;
+  if (n < 2) return { r: NaN, n };
+  const ma = A.reduce((s, x) => s + x, 0) / n, mb = B.reduce((s, x) => s + x, 0) / n;
+  let sab = 0, saa = 0, sbb = 0;
+  for (let i = 0; i < n; i++) { sab += (A[i] - ma) * (B[i] - mb); saa += (A[i] - ma) ** 2; sbb += (B[i] - mb) ** 2; }
+  return { r: saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : NaN, n };
+}
+// two-sided p value of a correlation r from n pairs (t test with n − 2 degrees of freedom, via the regularized incomplete beta)
+function betacf(a, b, x) {
+  let c = 1, d = 1 - (a + b) * x / (a + 1); d = Math.abs(d) < 1e-300 ? 1e-300 : d; d = 1 / d; let h = d;
+  for (let m = 1; m <= 200; m++) {
+    const m2 = 2 * m; let aa = m * (b - m) * x / ((a - 1 + m2) * (a + m2));
+    d = 1 + aa * d; d = Math.abs(d) < 1e-300 ? 1e-300 : d; c = 1 + aa / c; c = Math.abs(c) < 1e-300 ? 1e-300 : c; d = 1 / d; h *= d * c;
+    aa = -(a + m) * (a + b + m) * x / ((a + m2) * (a + 1 + m2));
+    d = 1 + aa * d; d = Math.abs(d) < 1e-300 ? 1e-300 : d; c = 1 + aa / c; c = Math.abs(c) < 1e-300 ? 1e-300 : c; d = 1 / d;
+    const del = d * c; h *= del; if (Math.abs(del - 1) < 1e-12) break;
+  }
+  return h;
+}
+function lgam(z) { const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let x = z, y = z, t = x + 5.5; t -= (x + 0.5) * Math.log(t); let s = 1.000000000190015; for (const c of g) s += c / ++y; return -t + Math.log(2.5066282746310005 * s / x); }
+function ibeta(a, b, x) {
+  if (x <= 0) return 0; if (x >= 1) return 1;
+  const bt = Math.exp(lgam(a + b) - lgam(a) - lgam(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b;
+}
+function corrP(r, n) {
+  if (!Number.isFinite(r) || n < 3) return NaN;
+  const df = n - 2, rr = Math.min(Math.abs(r), 1 - 1e-15), t2 = rr * rr * df / (1 - rr * rr);
+  return ibeta(df / 2, 0.5, df / (df + t2));
+}
+// |r| needed for p < 0.05 with n pairs (bisection on corrP)
+function rCrit(n) { if (n < 3) return NaN; let lo = 0, hi = 1; for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (corrP(mid, n) > 0.05) lo = mid; else hi = mid; } return hi; }
+// the curve of one file for the analysis; "base" works without a fit too (the file's own baseline setting is applied)
+const SVD_BL = new Map();
+function svdCurve(sp, mode) {
+  if (mode !== "base" || sp.fit) return curveOf(sp, mode);
+  const st = sp.st, key = [st.xmin, st.xmax, st.bl, st.lam, st.p, st.invert, sp.x.length, sp.ycol].join("|");
+  const hit = SVD_BL.get(sp.id);
+  if (hit && hit.key === key) return hit.c;
+  const w = working(st, sp);
+  if (w.x.length < 5) return { err: "データなし" };
+  const x = Float64Array.from(w.x), y = Float64Array.from(w.y), b = prelim(x, y, st).guess;
+  const c = { x, y: Float64Array.from(y, (v, i) => v - b[i]), estBl: true };
+  SVD_BL.set(sp.id, { key, c });
+  return c;
+}
+const refCenterOf = sp => { const pk = sp.fit?.peaks.find(p => p.id === sp.refId) || sp.peaks.find(p => p.id === sp.refId); return pk && Number.isFinite(pk.c) ? pk.c : NaN; };
+const autoShift = (kind, span) => (kind === "ir" ? 10 : kind === "xrd" ? 0.3 : span * 0.01);
+// the shift of one curve that best matches the target on the grid xs (coarse scan, then fine scan, then a parabola through the best)
+function bestShift(c, xs, target, maxS) {
+  const dx = (xs[xs.length - 1] - xs[0]) / Math.max(1, xs.length - 1);
+  const score = d => corrN(interpAt(c.x, c.y, Float64Array.from(xs, v => v + d)), target).r;
+  let best = 0, bs = score(0);
+  const scan = (from, to, step) => { for (let d = from; d <= to + 1e-12; d += step) { const s = score(d); if (s > bs) { bs = s; best = d; } } };
+  scan(-maxS, maxS, Math.max(dx, maxS / 60));
+  const st = Math.max(dx, maxS / 60) / 10; scan(best - 10 * st, best + 10 * st, st);
+  const a = score(best - st), b2 = score(best + st), den = a - 2 * bs + b2;
+  if (Number.isFinite(den) && den < 0) { const off = 0.5 * st * (a - b2) / den; if (Math.abs(off) <= st) best += off; }
+  return Math.max(-maxS, Math.min(maxS, best));
+}
+function svdModel() {
+  const cfg = S.svd, all = sortedSpecs(), chosen = cfg.samples === null ? all : all.filter(sp => cfg.samples.includes(sp.id));
+  const skipped = [], curves = [], notes = [];
+  for (const sp of chosen) {
+    const c = svdCurve(sp, cfg.mode);
+    if (c.err || !c.x?.length) skipped.push(`${sp.name} (${c.err || "データなし"})`); else curves.push({ sp, x: c.x, y: c.y, est: !!c.estBl, d: 0 });
+  }
+  const base = { chosen, skipped, curves, notes };
+  if (curves.length < 2) return { ...base, err: "解析できるスペクトルが 2 つ以上必要です。" };
+  const kind = curves[0].sp.kind, ext = c => [Math.min(c.x[0], c.x[c.x.length - 1]), Math.max(c.x[0], c.x[c.x.length - 1])];
+  const overlap = sh => { let lo = -Infinity, hi = Infinity; for (const c of curves) { const [a, b] = ext(c); lo = Math.max(lo, a - (sh ? c.d : 0)); hi = Math.min(hi, b - (sh ? c.d : 0)); } return [lo, hi]; };
+  let [lo, hi] = overlap(false);
+  if (Number.isFinite(cfg.xMin)) lo = Math.max(lo, cfg.xMin);
+  if (Number.isFinite(cfg.xMax)) hi = Math.min(hi, cfg.xMax);
+  if (!(hi > lo)) return { ...base, err: "すべてのスペクトルが重なる範囲がありません。範囲を見直してください。" };
+  const maxS = Number.isFinite(cfg.maxShift) && cfg.maxShift > 0 ? cfg.maxShift : autoShift(kind, hi - lo);
+  // (1b) x-shift alignment: d = how far each curve sits to the right of the common position; the curve is used at x − d
+  if (cfg.align === "ref") {
+    const cs = curves.map(c => refCenterOf(c.sp)), ok = cs.filter(Number.isFinite);
+    if (ok.length < 2) notes.push("基準ピークのあるファイルが 2 つ未満なので、位置のずれは補正していません (基準ピークは各ファイルの「基準ピーク」欄か、全データ比較解析の「基準ピーク (全ファイル共通)」で決めます)。");
+    else {
+      const med = median(ok), miss = [];
+      curves.forEach((c, i) => { if (Number.isFinite(cs[i])) c.d = cs[i] - med; else miss.push(c.sp.name); });
+      if (miss.length) notes.push(`基準ピークがないため補正していないファイル: ${miss.join("、")}`);
+    }
+  } else if (cfg.align === "xcorr") {
+    const a = lo + maxS, b = hi - maxS;
+    if (!(b > a)) notes.push("範囲が狭すぎるため、位置のずれは補正していません。");
+    else {
+      const g = Float64Array.from(Array.from(curves[0].x).filter(v => v >= a && v <= b).sort((p, q) => p - q));
+      for (let pass = 0; pass < 2; pass++) { // target = the mean of the curves as they are now aligned
+        const tg = new Float64Array(g.length);
+        for (const c of curves) { const v = interpAt(c.x, c.y, Float64Array.from(g, x => x + c.d)); for (let t = 0; t < g.length; t++) tg[t] += (v[t] || 0) / curves.length; }
+        for (const c of curves) c.d = bestShift(c, g, tg, maxS);
+        const md = median(curves.map(c => c.d)); for (const c of curves) c.d -= md; // keep the common position where most curves are
+      }
+    }
+  }
+  if (cfg.align !== "none") {
+    [lo, hi] = overlap(true);
+    if (Number.isFinite(cfg.xMin)) lo = Math.max(lo, cfg.xMin);
+    if (Number.isFinite(cfg.xMax)) hi = Math.min(hi, cfg.xMax);
+    if (!(hi > lo)) return { ...base, err: "ずれを補正すると重なる範囲がなくなります。補正の幅か範囲を見直してください。" };
+  }
+  const c0 = curves[0], xs = Float64Array.from(Array.from(c0.x, v => v - c0.d).filter(v => v >= lo && v <= hi).sort((a, b) => a - b));
+  const m = curves.length, n = xs.length;
+  if (n < m + 2) return { ...base, err: "範囲内の測定点が少なすぎます。" };
+  const X = curves.map(c => interpAt(Float64Array.from(c.x, v => v - c.d), c.y, xs));
+  for (const r of X) for (let t = 0; t < n; t++) if (!Number.isFinite(r[t])) r[t] = 0;
+  // (1c) intensity normalization
+  const nf = curves.map(() => 1);
+  if (cfg.norm !== "none") X.forEach((r, i) => {
+    const s = cfg.norm === "sum" ? trapz(xs, r) : arrMax(r);
+    if (s > 0) { nf[i] = s; for (let t = 0; t < n; t++) r[t] /= s; } else notes.push(`${curves[i].sp.name} は${cfg.norm === "sum" ? "面積" : "最大値"}が 0 以下のため規格化していません。`);
+  });
+  // (2) SVD
+  const M = X.map(r => Float64Array.from(r)), mean = new Float64Array(n);
+  if (cfg.center) {
+    for (let j = 0; j < n; j++) { let s = 0; for (let i = 0; i < m; i++) s += M[i][j]; mean[j] = s / m; }
+    for (const r of M) for (let j = 0; j < n; j++) r[j] -= mean[j];
+  }
+  const D = svdRows(M), mEff = cfg.center ? m - 1 : m, r = Math.max(1, Math.min(D.r, mEff));
+  const lam = D.lam.slice(0, Math.max(r, 1)), sv = D.sv.slice(0, lam.length), total = lam.reduce((a, b) => a + b, 0) || 1;
+  const U = D.U.slice(0, r), V = D.V.slice(0, r), scores = curves.map((c, i) => U.map((u, j) => u[i] * sv[j]));
   const pct = lam.map(l => 100 * l / total), cum = pct.map((p, j) => pct.slice(0, j + 1).reduce((a, b) => a + b, 0));
   const tail = k => lam.slice(k).reduce((a, b) => a + b, 0);
-  const ind = lam.map((l, j) => { const k = j + 1; return k < m ? Math.sqrt(tail(k) / (n * (m - k))) / ((m - k) ** 2) : NaN; });
+  const ind = lam.map((l, j) => { const k = j + 1; return k < mEff ? Math.sqrt(tail(k) / (n * (mEff - k))) / ((mEff - k) ** 2) : NaN; });
   const rms = lam.map((l, j) => Math.sqrt(tail(j + 1) / (m * n)));
   let kInd = 1, best = Infinity;
   ind.forEach((v, j) => { if (Number.isFinite(v) && v < best) { best = v; kInd = j + 1; } });
   kInd = Math.min(kInd, r);
   const k99 = Math.min(r, (cum.findIndex(c => c >= 99) + 1) || r);
   const k = Number.isFinite(cfg.k) && cfg.k >= 1 ? Math.min(Math.round(cfg.k), r) : kInd;
-  return { ...base, xs, M, mean, lo, hi, sv, lam, pct, cum, ind, rms, U, V, scores, r, kInd, k99, k, m, n };
+  return { ...base, xs, X, M, mean, nf, lo, hi, maxS, sv, lam, pct, cum, ind, rms, U, V, scores, r, kInd, k99, k, m, n, mEff, few: mEff < 4 };
 }
-// peaks against components: each matched peak (column of the comparison) with the value of each component spectrum at its centre
-// (relative to that component's largest |value|) and the correlation of its area across the spectra with each component's score
-function svdPeakRows(R) {
-  const fitted = R.curves.map(c => c.sp).filter(sp => sp.fit);
-  if (!fitted.length) return { groups: [], rows: [] };
-  const groups = buildGroups(fitted, parseFloat($("gtol").value) || 0);
-  const maxAbs = R.V.map(v => v.reduce((m, x) => Math.max(m, Math.abs(x)), 0) || 1);
-  const corr = (a, b) => {
-    const n = a.length, ma = a.reduce((s, x) => s + x, 0) / n, mb = b.reduce((s, x) => s + x, 0) / n;
-    let sab = 0, saa = 0, sbb = 0;
-    for (let i = 0; i < n; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) ** 2; sbb += (b[i] - mb) ** 2; }
-    return saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : NaN;
-  };
-  const useCorr = R.curves.length >= 3;
+// (3) NMF by HALS (hierarchical alternating least squares) from an NNDSVD start; deterministic, cached on the data and k
+const NMF_CACHE = { key: "", res: null };
+function nmfModel(R) {
+  const cfg = S.svd, m = R.m, n = R.n;
+  const kAuto = Math.max(1, Math.min(m, cfg.center ? R.k + 1 : R.k)); // mean-centring removes one component: the pure ones are one more
+  const k = Number.isFinite(cfg.kn) && cfg.kn >= 1 ? Math.min(Math.round(cfg.kn), m) : kAuto;
+  const X = R.X.map(r => Float64Array.from(r, v => (v > 0 ? v : 0)));
+  let h = 0, xx = 0;
+  for (let i = 0; i < m; i++) { const r = X[i]; for (let t = 0; t < n; t++) { xx += r[t] * r[t]; if (t % 5 === 0) h = (h * 1000003 + Math.round(r[t] * 1e6)) % 2147483647; } }
+  const key = `${k}|${m}|${n}|${h}|${xx}`;
+  if (NMF_CACHE.key === key) return NMF_CACHE.res;
+  const D = svdRows(X), W = Array.from({ length: m }, () => new Float64Array(k)), H = Array.from({ length: k }, () => new Float64Array(n));
+  let avg = 0; for (const r of X) for (let t = 0; t < n; t++) avg += r[t]; avg /= m * n;
+  const nrm = a => Math.sqrt(a.reduce((s, v) => s + v * v, 0));
+  for (let j = 0; j < k; j++) {
+    const u = D.U[j], v = D.V[j], s = D.sv[j] || 0;
+    if (!u) { for (let i = 0; i < m; i++) W[i][j] = avg; for (let t = 0; t < n; t++) H[j][t] = avg * (0.5 + ((t * 7919 + j * 104729) % 1000) / 1000); continue; }
+    let uu = Array.from(u), vv = Array.from(v);
+    if (j > 0) {
+      const up = uu.map(x => Math.max(x, 0)), un = uu.map(x => Math.max(-x, 0)), vp = vv.map(x => Math.max(x, 0)), vn = vv.map(x => Math.max(-x, 0));
+      const pp = nrm(up) * nrm(vp), nn = nrm(un) * nrm(vn), useP = pp >= nn, a = useP ? up : un, b = useP ? vp : vn, na = nrm(a) || 1, nb = nrm(b) || 1, sc = Math.sqrt(s * (useP ? pp : nn));
+      uu = a.map(x => sc * x / na); vv = b.map(x => sc * x / nb);
+    } else { const sc = Math.sqrt(s); uu = uu.map(x => sc * Math.abs(x)); vv = vv.map(x => sc * Math.abs(x)); }
+    for (let i = 0; i < m; i++) W[i][j] = uu[i] > 0 ? uu[i] : avg * 0.01; // NNDSVDa-like: no exact zeros, so HALS can still move them
+    for (let t = 0; t < n; t++) H[j][t] = vv[t] > 0 ? vv[t] : avg * 0.01;
+  }
+  const eps = 1e-12 * (avg || 1);
+  let prev = Infinity, err = NaN, it = 0;
+  for (it = 1; it <= 1500; it++) {
+    // H rows
+    const WtW = Array.from({ length: k }, (_, a) => Array.from({ length: k }, (_, b) => { let s = 0; for (let i = 0; i < m; i++) s += W[i][a] * W[i][b]; return s; }));
+    const WtX = Array.from({ length: k }, (_, a) => { const o = new Float64Array(n); for (let i = 0; i < m; i++) { const w = W[i][a], r = X[i]; if (w) for (let t = 0; t < n; t++) o[t] += w * r[t]; } return o; });
+    for (let j = 0; j < k; j++) {
+      const Hj = H[j], d = WtW[j][j] || eps;
+      for (let t = 0; t < n; t++) { let s = WtX[j][t]; for (let l = 0; l < k; l++) s -= WtW[j][l] * H[l][t]; Hj[t] = Math.max(eps, Hj[t] + s / d); }
+    }
+    // W columns
+    const HHt = Array.from({ length: k }, (_, a) => Array.from({ length: k }, (_, b) => { let s = 0; const p = H[a], q = H[b]; for (let t = 0; t < n; t++) s += p[t] * q[t]; return s; }));
+    const XHt = X.map(r => Array.from({ length: k }, (_, a) => { let s = 0; const q = H[a]; for (let t = 0; t < n; t++) s += r[t] * q[t]; return s; }));
+    for (let j = 0; j < k; j++) {
+      const d = HHt[j][j] || eps;
+      for (let i = 0; i < m; i++) { let s = XHt[i][j]; for (let l = 0; l < k; l++) s -= W[i][l] * HHt[l][j]; W[i][j] = Math.max(0, W[i][j] + s / d); }
+    }
+    if (it % 10 === 0 || it === 1500) { // ‖X − WH‖² = ‖X‖² − 2 tr(Wᵀ X Hᵀ) + tr(WᵀW HHᵀ)
+      let cross = 0, quad = 0;
+      for (let i = 0; i < m; i++) for (let a = 0; a < k; a++) cross += W[i][a] * XHt[i][a];
+      const WtW2 = Array.from({ length: k }, (_, a) => Array.from({ length: k }, (_, b) => { let s = 0; for (let i = 0; i < m; i++) s += W[i][a] * W[i][b]; return s; }));
+      for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) quad += WtW2[a][b] * HHt[a][b];
+      err = Math.max(0, xx - 2 * cross + quad);
+      if (prev - err <= 1e-7 * xx) break;
+      prev = err;
+    }
+  }
+  // scale: each pure spectrum's maximum = 1 (its content carries the size)
+  for (let j = 0; j < k; j++) { const mx = arrMax(H[j]) || 1; for (let t = 0; t < n; t++) H[j][t] /= mx; for (let i = 0; i < m; i++) W[i][j] *= mx; }
+  // order: by where along the series each component is strongest (first the one that is there at the start, e.g. the starting material)
+  const cen = Array.from({ length: k }, (_, j) => { let s = 0, w = 0; for (let i = 0; i < m; i++) { s += i * W[i][j]; w += W[i][j]; } return w > 0 ? s / w : 0; });
+  const ord = cen.map((c, j) => j).sort((a, b) => cen[a] - cen[b] || a - b);
+  const Ho = ord.map(j => H[j]), Wo = W.map(r => Float64Array.from(ord, j => r[j]));
+  const area = Ho.map(hj => trapz(R.xs, hj));
+  const I = Wo.map(r => Float64Array.from(r, (w, j) => w * area[j])), frac = I.map(r => { const s = r.reduce((a, b) => a + b, 0); return Float64Array.from(r, v => (s > 0 ? 100 * v / s : NaN)); });
+  let neg = 0, tot = 0; for (const r of R.X) for (let t = 0; t < n; t++) { tot += Math.abs(r[t]); if (r[t] < 0) neg += -r[t]; }
+  const res = { k, kAuto, W: Wo, H: Ho, I, frac, area, lof: xx > 0 ? 100 * Math.sqrt(err / xx) : NaN, iters: Math.min(it, 1500), negPct: tot > 0 ? 100 * neg / tot : 0 };
+  NMF_CACHE.key = key; NMF_CACHE.res = res;
+  return res;
+}
+// a peak area in the analysis' y scale (so correlations are not driven by sample amount when the spectra are normalized)
+function areaInMode(sp, p, mode, nf) {
+  if (!p || !Number.isFinite(p.area)) return NaN;
+  let a = p.area;
+  if (mode === "area" || mode === "height") { const ref = sp.fit?.peaks.find(q => q.id === sp.refId); if (!ref || !(ref.area > 0) || !(ref.h > 0)) return NaN; a /= mode === "area" ? ref.area : ref.h; }
+  return a / (nf || 1);
+}
+// peaks against the pure components: for each matched peak (aligned positions), the share of each component in the intensity at its
+// centre (from the pure spectra and the mean contents), and the correlation of its area with each component's content (missing peaks
+// and unfitted files are left out, not counted as 0), with the number of pairs and the p value
+function svdPeakRows(R, N) {
+  const fitted = R.curves.filter(c => c.sp.fit);
+  if (!fitted.length || !N) return { groups: [], rows: [], useCorr: false, nMax: 0 };
+  const shift = new Map(R.curves.map(c => [c.sp.id, c.d || 0]));
+  const groups = buildGroups(fitted.map(c => c.sp), parseFloat($("gtol").value) || 0, sp => shift.get(sp.id) || 0);
+  const k = N.k, mW = Array.from({ length: k }, (_, j) => N.W.reduce((s, r) => s + r[j], 0) / N.W.length);
   const rows = groups.map(g => {
-    const load = R.V.slice(0, R.k).map((v, j) => (g.mean >= R.lo && g.mean <= R.hi ? interpAt(R.xs, v, [g.mean])[0] / maxAbs[j] : NaN));
-    const areas = R.curves.map(c => g.map.get(c.sp.id)?.area ?? 0);
-    const cor = R.V.slice(0, R.k).map((v, j) => (useCorr ? corr(areas, R.scores.map(s => s[j])) : NaN));
-    const key = (useCorr ? cor : load).map(Math.abs), top = key.some(Number.isFinite) ? key.indexOf(Math.max(...key.filter(Number.isFinite))) : -1;
-    return { g, load, cor, top, areas };
+    const pos = g.mean, inR = pos >= R.lo && pos <= R.hi;
+    const hv = N.H.map(hj => (inR ? interpAt(R.xs, hj, [pos])[0] : NaN)), tot = hv.reduce((s, v, j) => s + v * mW[j], 0);
+    const share = hv.map((v, j) => (inR && tot > 0 ? 100 * v * mW[j] / tot : NaN));
+    const areas = R.curves.map((c, i) => (c.sp.fit ? areaInMode(c.sp, g.map.get(c.sp.id), S.svd.mode, R.nf[i]) : NaN));
+    const cs = Array.from({ length: k }, (_, j) => corrN(areas, N.W.map(r => r[j])));
+    const cor = cs.map(o => o.r), nn = cs.map(o => o.n), p = cs.map(o => corrP(o.r, o.n));
+    const keyS = share.map(v => (Number.isFinite(v) ? v : -1)), top = keyS.some(v => v >= 0) ? keyS.indexOf(Math.max(...keyS))
+      : cor.some(Number.isFinite) ? cor.map(v => (Number.isFinite(v) ? v : -2)).indexOf(Math.max(...cor.map(v => (Number.isFinite(v) ? v : -2)))) : -1;
+    return { g, share, cor, n: nn, p, top, areas };
   });
-  return { groups, rows, useCorr };
+  const nMax = Math.max(0, ...rows.flatMap(r => r.n));
+  return { groups, rows, useCorr: nMax >= 3, nMax };
 }
 const groupPeaks = g => [...g.map].map(([sid, p]) => specById(sid)?.peaks.find(x => x.id === p.id)).filter(Boolean);
 function renderSvdSet(all) {
@@ -3702,56 +3962,103 @@ function renderSvdSet(all) {
   if (box.dataset.sig !== sigKey) {
     box.dataset.sig = sigKey;
     const num = k => (Number.isFinite(cfg[k]) ? cfg[k] : "");
-    box.innerHTML = `<fieldset class="figsamples"><legend>解析するスペクトル (3 本以上がおすすめ)</legend>
+    box.innerHTML = `<fieldset class="figsamples"><legend>解析するスペクトル (5 本以上がおすすめ)</legend>
         <label class="c"><input type="checkbox" data-svdall ${cfg.samples === null ? "checked" : ""}>すべてのファイル</label>
         <div class="chips">${all.map(sp => `<label class="chip"><input type="checkbox" data-svdsample="${sp.id}" ${cfg.samples === null || cfg.samples.includes(sp.id) ? "checked" : ""} ${cfg.samples === null ? "disabled" : ""}>
           <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}${condText(sp) ? ` <small class="chipcond">${esc(condText(sp))}</small>` : ""}</label>`).join("")}</div></fieldset>
       <div class="svdrow">
-        <label class="f">縦軸の値<select data-svdk="mode">${MODE_OPTS.map(([v, l]) => `<option value="${v}" ${cfg.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="f">範囲の下限<input type="number" step="any" data-svdk="xMin" value="${num("xMin")}" placeholder="自動"></label>
         <label class="f">範囲の上限<input type="number" step="any" data-svdk="xMax" value="${num("xMax")}" placeholder="自動"></label>
-        <label class="c"><input type="checkbox" data-svdk="center" ${cfg.center ? "checked" : ""}>平均スペクトルを引いてから解析する (試料間の変化を見るときにおすすめ)</label>
+        <span class="hint">変化を見たい領域に絞ると精度が上がります (例: 基板や装置由来のピークだけの領域は外す)。</span>
       </div>`;
   }
 }
-// step 2: the estimated number of components, large, with the input that sets how many are used
+// step 2: preprocessing settings
+function renderSvdPre(R) {
+  const cfg = S.svd, box = $("svdPre"), sigKey = [cfg.mode, cfg.align, cfg.norm, cfg.maxShift].join("|");
+  if (box.dataset.sig !== sigKey) {
+    box.dataset.sig = sigKey;
+    const opt = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("");
+    box.innerHTML = `<div class="svdpre">
+      <div class="svdpre-item"><b>a. 背景 (縦軸の値)</b><select data-svdk="mode">${opt(MODE_OPTS.map(([v, l]) => [v, v === "base" ? "ベースラインを引いた強度 (おすすめ)" : l]), cfg.mode)}</select>
+        <span class="hint">「ベースラインを引いた強度」は、各ファイルの ② ベースラインの設定で背景を引きます (フィット前でも使えます)。基準ピークで規格化すると、試料量や装置の強度のふれも消えます (要フィット)。</span></div>
+      <div class="svdpre-item"><b>b. 横軸のずれ補正</b><select data-svdk="align">${opt(SVD_ALIGN, cfg.align)}</select>
+        <label class="f">補正する最大の幅<input type="number" step="any" min="0" data-svdk="maxShift" value="${Number.isFinite(cfg.maxShift) ? cfg.maxShift : ""}" placeholder="自動"></label>
+        <span class="hint">試料の高さ・格子の伸び縮み・装置の校正で、ピーク全体が少しずれることがあります。ずれたままだと、物質は同じなのに見かけの成分が 1 つ増えます。</span></div>
+      <div class="svdpre-item"><b>c. 強度の規格化</b><select data-svdk="norm">${opt(SVD_NORM, cfg.norm)}</select>
+        <span class="hint">試料量や測定時間の違いで全体の強さが変わるときに使います。全体の強さの変化そのものを見たいときは「しない」にします。</span></div>
+    </div>`;
+  }
+  const mq = box.querySelector('[data-svdk="maxShift"]');
+  if (R && !R.err && mq && document.activeElement !== mq) mq.placeholder = `自動 (${sig(R.maxS, 3)} ${UNIT(R.curves[0].sp.kind)})`;
+  if (mq) mq.disabled = cfg.align === "none";
+}
+// rows drawn one above another (the first at the top), each shifted so they do not overlap
+function stacked(xs, rows, names, colors, hoverUnit) {
+  const out = [];
+  let off = 0;
+  for (let j = rows.length - 1; j >= 0; j--) {
+    const r = rows[j], mn = arrMin(r), mx = arrMax(r), o = off - mn;
+    out.unshift({ x: xs, y: Float64Array.from(r, v => v + o), customdata: Array.from(r), mode: "lines", type: "scatter", name: names[j], line: { width: 1.4, color: colors[j] },
+      hovertemplate: `${names[j]}<br>%{x:.5g}: %{customdata:.4g}${hoverUnit || ""}<extra></extra>` });
+    off = o + mx + Math.max(mx - mn, 1e-12) * 0.12;
+  }
+  return out;
+}
+// step 3: the estimated number of components, large, with the input that sets how many are used
 function renderSvdCard(R) {
   const card = $("svdKCard");
   if (!card.querySelector('[data-svdk="k"]')) {
-    card.innerHTML = `<div class="lbl">推定される成分の数</div><div class="big" id="svdKBig"></div><div class="sub" id="svdKSub"></div>
+    card.innerHTML = `<div class="lbl">推定される変化の成分の数</div><div class="big" id="svdKBig"></div><div class="sub" id="svdKSub"></div>
       <label class="f">使う成分の数<input type="number" min="1" step="1" data-svdk="k" placeholder="自動"></label>
-      <div class="sub">空欄なら推定値を使います。グラフ・表・Excel はこの数の成分で出します。</div>`;
+      <label class="c"><input type="checkbox" data-svdk="center">平均スペクトルを引いてから SVD する (試料間の変化だけを見る。おすすめ)</label>
+      <div class="sub" id="svdKWarn"></div>`;
   }
   const kq = card.querySelector('[data-svdk="k"]');
   if (document.activeElement !== kq) kq.value = Number.isFinite(S.svd.k) ? S.svd.k : "";
   kq.placeholder = `自動 (${R.kInd})`; kq.max = R.r;
+  card.querySelector('[data-svdk="center"]').checked = S.svd.center;
   $("svdKBig").innerHTML = `${R.kInd}<small>成分 (IND 法)</small>`;
-  $("svdKSub").innerHTML = `累積寄与率 99 % で数えると <b>${R.k99}</b> 成分<br>上位 ${R.kInd} 成分で全体の <b>${R.cum[R.kInd - 1].toFixed(2)} %</b> を説明<br>今使っている成分: <b>${R.k}</b>`;
+  $("svdKSub").innerHTML = `累積寄与率 99 % で数えると <b>${R.k99}</b> 成分<br>上位 ${R.kInd} 成分で全体の <b>${R.cum[R.kInd - 1].toFixed(2)} %</b> を説明<br>今使っている成分: <b>${R.k}</b>` +
+    (S.svd.center ? `<br>平均を引いているので、純粋成分 (NMF) は <b>${R.k} + 1 = ${R.k + 1}</b> 個で探します。` : "");
+  $("svdKWarn").innerHTML = R.few ? `<span class="warnline">スペクトルが ${R.m} 本なので、成分の数の推定は参考値です。5 本以上あると確かになります。</span>` : "";
 }
-// step 3: one name box per used component, coloured like its curves
-function renderSvdComps(R) {
-  const box = $("svdComps"), sigKey = `${R.k}`;
+// step 4: NMF settings, the name box of each pure component
+function renderNmf(R, N) {
+  const cfg = S.svd, set = $("nmfSet");
+  if (!set.querySelector('[data-svdk="kn"]')) {
+    set.innerHTML = `<div class="svdrow">
+      <label class="f">純粋成分の数<input type="number" min="1" step="1" data-svdk="kn" placeholder="自動"></label>
+      <label class="f">含有率の表し方<select data-svdk="conc">${SVD_CONC.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
+      <span class="hint">空欄なら ③ の成分の数から自動で決めます。純粋成分のスペクトルが似た形に割れたり、ノイズのような形になったりするときは、数を 1 つ減らしてみてください。</span></div>`;
+  }
+  const kq = set.querySelector('[data-svdk="kn"]');
+  if (document.activeElement !== kq) kq.value = Number.isFinite(cfg.kn) ? cfg.kn : "";
+  kq.placeholder = `自動 (${N.kAuto})`; kq.max = R.m;
+  set.querySelector('[data-svdk="conc"]').value = cfg.conc;
+  const box = $("svdComps"), sigKey = `${N.k}`;
   if (box.dataset.sig !== sigKey) {
     box.dataset.sig = sigKey;
-    box.innerHTML = `<p class="hint">成分スペクトルとスコアを見て、成分に名前を付けられます (例: product1、原料、ZIF-8)。名前はグラフの凡例・ピークの表・Excel に使われます。空欄なら「成分 1」のように表示します。</p>
-      <div class="svdnames">${Array.from({ length: R.k }, (_, j) => `<label class="svdname"><span class="sw" style="background:${PALETTE[j % PALETTE.length]}"></span>
+    box.innerHTML = `<p class="hint">純粋成分のスペクトルのピーク位置を文献値や標準試料と照らして、名前を付けます (例: ZIF-8、product1)。名前はグラフの凡例・ピークの表・Excel に使われます。成分は、系列の初めに多いものから順に並びます。</p>
+      <div class="svdnames">${Array.from({ length: N.k }, (_, j) => `<label class="svdname"><span class="sw" style="background:${PALETTE[j % PALETTE.length]}"></span>
         <span class="no">成分 ${j + 1}</span><input type="text" data-svdname="${j}" value="${esc(S.svd.names[j] || "")}" placeholder="成分 ${j + 1}" maxlength="60" autocomplete="off" aria-label="成分 ${j + 1} の名前">
         <span class="pct" data-svdpct="${j}"></span></label>`).join("")}</div>`;
   }
-  box.querySelectorAll("[data-svdpct]").forEach(e => { const j = +e.dataset.svdpct; e.textContent = `寄与 ${R.pct[j].toFixed(1)} %`; });
+  const mf = Array.from({ length: N.k }, (_, j) => N.frac.reduce((s, r) => s + (Number.isFinite(r[j]) ? r[j] : 0), 0) / N.frac.length);
+  box.querySelectorAll("[data-svdpct]").forEach(e => { const j = +e.dataset.svdpct; e.textContent = `平均 ${mf[j].toFixed(1)} %`; });
 }
 function renderSvd() {
-  renderFigures(sortedSpecs(), FIG_FAM.svd); // step 6: spectra with their phase marks (needs no decomposition)
+  renderFigures(sortedSpecs(), FIG_FAM.svd); // step 7: spectra with their phase marks (needs no decomposition)
   const res = renderSvdCore();
-  renderSvdTrends(res?.R, res?.P);
+  renderSvdTrends(res?.R, res?.P, res?.N);
   scheduleAutosave();
 }
 function renderSvdCore() {
   const all = sortedSpecs();
   const nSet = all.filter(sp => ptOf(sp)).length;
   $("svdCond").innerHTML = S.axis
-    ? `データの条件: <b>${esc(axisTitle())}</b> (${nSet} / ${all.length} ファイルに値あり)。スコアと⑤のグラフの横軸になります。 <button type="button" class="linkish" data-opencond>変更…</button>`
-    : `<span class="warnline">データの条件 (各データで何を変えたか) がまだ決まっていません。決めると、スコアと⑤のグラフの横軸がその値 (例: 反応時間) になります。</span> <button type="button" class="primary-soft" data-opencond>条件を設定する…</button>`;
+    ? `データの条件: <b>${esc(axisTitle())}</b> (${nSet} / ${all.length} ファイルに値あり)。含有率・スコア・ピークの変化のグラフの横軸になります。 <button type="button" class="linkish" data-opencond>変更…</button>`
+    : `<span class="warnline">データの条件 (各データで何を変えたか) がまだ決まっていません。決めると、含有率やピークの変化のグラフの横軸がその値 (例: 反応時間) になります。</span> <button type="button" class="primary-soft" data-opencond>条件を設定する…</button>`;
   renderSvdSet(all);
   renderPhaseBoxes();
   const guideOpen = uiPref("svdguide") !== "0";
@@ -3759,68 +4066,103 @@ function renderSvdCore() {
   $("svdGuideBtn").textContent = guideOpen ? "やり方を隠す" : "やり方を見る";
   $("svdGuideBtn").setAttribute("aria-expanded", String(guideOpen));
   const R = svdModel(), sum = $("svdSum");
+  renderSvdPre(R);
   const lq = $("svdSet").querySelector('[data-svdk="xMin"]'), hq = $("svdSet").querySelector('[data-svdk="xMax"]');
-  const ids = ["svdScree", "svdComp", "svdScore"];
+  const ids = ["svdPrePlot", "svdScree", "svdComp", "svdScore", "svdMap", "nmfSpec", "nmfConc"];
   if (R.err) {
-    sum.textContent = R.err + (R.skipped.length ? ` 使えなかったもの: ${R.skipped.join(", ")}` : ""); sum.style.color = "var(--warn)";
+    const msg = R.err + (R.skipped.length ? ` 使えなかったもの: ${R.skipped.join(", ")}` : "");
+    sum.textContent = msg; sum.style.color = "var(--warn)"; $("svdPreSum").textContent = msg; $("svdPreSum").style.color = "var(--warn)";
     $("svdKCard").innerHTML = `<div class="lbl">推定される成分の数</div><div class="sub">${esc(R.err)}</div>`;
-    $("svdComps").innerHTML = ""; $("svdComps").dataset.sig = ""; $("svdPeakHint").textContent = "";
-    $("svdTbl").innerHTML = ""; $("svdPeaks").innerHTML = ""; ids.forEach(id => Plotly.purge(id));
+    $("svdComps").innerHTML = ""; $("svdComps").dataset.sig = ""; $("nmfSet").innerHTML = ""; $("nmfSum").textContent = ""; $("svdPeakHint").textContent = "";
+    $("svdTbl").innerHTML = ""; $("svdPeaks").innerHTML = ""; $("svdBulk").innerHTML = ""; ids.forEach(id => Plotly.purge(id));
     return null;
   }
-  sum.style.color = "";
+  sum.style.color = ""; $("svdPreSum").style.color = "";
   if (lq && document.activeElement !== lq) lq.placeholder = `自動 (${sig(R.lo, 5)})`;
   if (hq && document.activeElement !== hq) hq.placeholder = `自動 (${sig(R.hi, 5)})`;
-  renderSvdCard(R);
-  renderSvdComps(R);
-  sum.textContent = `${R.m} スペクトル × ${R.n} 点 (${sig(R.lo, 5)}–${sig(R.hi, 5)} ${UNIT(R.curves[0].sp.kind)}、${modeText(S.svd.mode)}${S.svd.center ? "、平均を引いて解析" : ""})。` +
-    (R.m < 3 ? " スペクトルが 2 本だと成分の数は決めにくいので、3 本以上を選ぶのがおすすめです。" : "") +
-    (!S.svd.center && R.k >= 1 ? " 平均を引いていないので、1 つ目の成分はほぼ全スペクトルの平均の形になります。" : "") +
-    (R.skipped.length ? ` 使えなかったもの: ${R.skipped.join(", ")}` : "");
-  $("svdTbl").innerHTML = `<thead><tr><th class="l">成分</th><th>特異値</th><th>寄与率 %</th><th>累積 %</th><th>IND</th><th>残差 RMS (この数で再構成)</th></tr></thead><tbody>` +
-    R.sv.map((s, j) => `<tr class="${j < R.k ? "on" : ""}"><td class="l">${j + 1}${j < R.k && compCustom(j) ? ` (${esc(compName(j))})` : ""}${j + 1 === R.kInd ? ' <span class="refbadge">IND 最小</span>' : ""}</td><td>${sig(s, 5)}</td><td>${R.pct[j].toFixed(3)}</td><td>${R.cum[j].toFixed(3)}</td><td>${Number.isFinite(R.ind[j]) ? sig(R.ind[j], 3) : "—"}</td><td>${sig(R.rms[j], 3)}</td></tr>`).join("") + "</tbody>";
+  const kind = R.curves[0].sp.kind, unit = UNIT(kind), rev = !!R.curves[0].sp.st.revx;
   const { layout } = plotBase(), font = { ...layout.font, color: "#000000", size: 13 };
   const ax = t => ({ title: { text: t }, color: "#000000", linecolor: "#000000", gridcolor: "#e3e8ec", zerolinecolor: "#9aa5ad", showline: true, mirror: true, ticks: "outside" });
   const base = { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font, margin: { l: 74, r: 18, t: 40, b: 56 } };
   const legendTop = { orientation: "h", x: 0, y: 1.02, xanchor: "left", yanchor: "bottom", bgcolor: "rgba(255,255,255,0)" };
+  const xAx = { ...ax(xlabelOf(kind)), autorange: rev ? "reversed" : true };
+  const yHidden = t => ({ ...ax(t), showticklabels: false, ticks: "", zeroline: false });
+  // step 2: the preprocessed spectra
+  const labels = R.curves.map(c => esc(specLabel(c.sp, "cond")));
+  Plotly.react("svdPrePlot", stacked(R.xs, R.X, labels, R.curves.map(c => colorOfSpec(c.sp, all))), { ...base, legend: legendTop, xaxis: xAx, yaxis: yHidden("強度 (ずらして表示)") }, PCFG);
+  const shifts = R.curves.filter(c => c.d).map(c => `${esc(specLabel(c.sp, "cond"))} ${c.d > 0 ? "−" : "+"}${sig(Math.abs(c.d), 3)}`);
+  $("svdPreSum").innerHTML = `${R.m} スペクトル × ${R.n} 点 (${sig(R.lo, 5)}–${sig(R.hi, 5)} ${unit})。背景: ${esc(modeText(S.svd.mode))}${R.curves.some(c => c.est) ? " (フィット前のファイルは各ファイルのベースライン設定で推定)" : ""}。` +
+    ` 横軸のずれ補正: ${esc(optText(SVD_ALIGN, S.svd.align))}${S.svd.align !== "none" ? (shifts.length ? ` (動かした量 [${unit}]: ${shifts.join("、")})` : " (ずれは見つかりませんでした)") : ""}。` +
+    ` 強度の規格化: ${esc(optText(SVD_NORM, S.svd.norm))}。` + (R.notes.length ? ` <span class="warnline">${R.notes.map(esc).join(" ")}</span>` : "") +
+    (R.skipped.length ? ` <span class="warnline">使えなかったもの: ${esc(R.skipped.join(", "))}</span>` : "");
+  // step 3: SVD
+  renderSvdCard(R);
+  sum.textContent = (S.svd.center ? "平均スペクトルを引いて解析しています。特異値は「試料の間の変化」の大きさです。" : "平均を引いていないので、特異成分 1 はほぼ全スペクトルの平均の形です。") +
+    " 類似度マップでは、近くにある点どうしが似たスペクトルです。系列に沿って点がたどる道筋から、変化の進み方 (一方向か、途中で向きが変わるか) がわかります。";
+  $("svdTbl").innerHTML = `<thead><tr><th class="l">特異成分</th><th>特異値</th><th>寄与率 %</th><th>累積 %</th><th>IND</th><th>残差 RMS (この数で再構成)</th></tr></thead><tbody>` +
+    R.sv.map((s, j) => `<tr class="${j < R.k ? "on" : ""}"><td class="l">${j + 1}${j + 1 === R.kInd ? ' <span class="refbadge">IND 最小</span>' : ""}</td><td>${sig(s, 5)}</td><td>${R.pct[j].toFixed(3)}</td><td>${R.cum[j].toFixed(3)}</td><td>${Number.isFinite(R.ind[j]) ? sig(R.ind[j], 3) : "—"}</td><td>${sig(R.rms[j], 3)}</td></tr>`).join("") + "</tbody>";
   const idx = R.sv.map((s, j) => j + 1), used = "#0f6b74", rest = "#b9c2c9";
   Plotly.react("svdScree", [{ x: idx, y: R.sv, mode: "lines+markers", type: "scatter", name: "特異値", line: { color: "#7d8b95", width: 1.2 },
     marker: { size: idx.map(j => (j <= R.k ? 12 : 8)), color: idx.map(j => (j <= R.k ? used : rest)), line: { color: "#ffffff", width: 1 } },
-    hovertemplate: "成分 %{x}: %{y:.5g}<extra></extra>" }],
-    { ...base, margin: { ...base.margin, t: 26 }, showlegend: false, xaxis: { ...ax("成分の番号"), dtick: 1 }, yaxis: { ...ax("特異値"), type: "log" },
+    hovertemplate: "特異成分 %{x}: %{y:.5g}<extra></extra>" }],
+    { ...base, margin: { ...base.margin, t: 26 }, showlegend: false, xaxis: { ...ax("特異成分の番号"), dtick: 1 }, yaxis: { ...ax("特異値"), type: "log" },
       shapes: [{ type: "line", xref: "x", yref: "paper", x0: R.k + 0.5, x1: R.k + 0.5, y0: 0, y1: 1, line: { color: "#c4504f", width: 1.2, dash: "dot" } }],
       annotations: [{ xref: "x", yref: "paper", x: R.k + 0.5, y: 1, yanchor: "bottom", xanchor: "left", showarrow: false, text: ` ← 使う ${R.k} 成分`, font: { size: 12, color: "#c4504f" } }] }, PCFG);
-  const rev = !!R.curves[0].sp.st.revx;
-  Plotly.react("svdComp", R.V.slice(0, R.k).map((v, j) => ({ x: R.xs, y: v, mode: "lines", type: "scatter", name: compName(j), line: { width: 1.5, color: PALETTE[j % PALETTE.length] },
-    hovertemplate: `${esc(compName(j))}<br>%{x:.4g}: %{y:.4g}<extra></extra>` })),
-    { ...base, legend: legendTop, xaxis: { ...ax(xlabelOf(R.curves[0].sp.kind)), autorange: rev ? "reversed" : true }, yaxis: { ...ax("成分スペクトル"), zeroline: true } }, PCFG);
+  const kS = Math.min(R.k, R.V.length);
+  Plotly.react("svdComp", stacked(R.xs, R.V.slice(0, kS), Array.from({ length: kS }, (_, j) => svdCompName(j)), Array.from({ length: kS }, (_, j) => PALETTE[j % PALETTE.length])),
+    { ...base, legend: legendTop, xaxis: xAx, yaxis: yHidden("特異成分 (ずらして表示)") }, PCFG);
   const numAxis = S.axis?.kind === "num" && R.curves.every(c => ptOf(c.sp));
   const sx = R.curves.map(c => (numAxis ? +ptOf(c.sp).v : specLabel(c.sp, "cond")));
-  Plotly.react("svdScore", R.V.slice(0, R.k).map((v, j) => ({ x: sx, y: R.scores.map(s => s[j]), mode: "lines+markers", type: "scatter", name: compName(j),
+  const xCond = { ...ax(S.axis ? axisTitle() : "スペクトル"), type: numAxis ? "linear" : "category" };
+  Plotly.react("svdScore", Array.from({ length: kS }, (_, j) => ({ x: sx, y: R.scores.map(s => s[j]), mode: "lines+markers", type: "scatter", name: svdCompName(j),
     line: { width: 1.5, color: PALETTE[j % PALETTE.length] }, marker: { size: 9 }, text: R.curves.map(c => c.sp.name),
-    hovertemplate: `${esc(compName(j))}<br>%{text}: %{y:.4g}<extra></extra>` })),
-    { ...base, legend: legendTop, xaxis: { ...ax(S.axis ? axisTitle() : "スペクトル"), type: numAxis ? "linear" : "category" }, yaxis: { ...ax("スコア (含まれる量の目安)"), zeroline: true } }, PCFG);
-  // step 4: peaks against components, with the phase assignment of each matched peak
-  const P = svdPeakRows(R), shade = v => (Number.isFinite(v) ? `background:${v >= 0 ? "rgba(59,130,196," : "rgba(196,80,79,"}${(0.08 + 0.42 * Math.min(1, Math.abs(v))).toFixed(2)})` : "");
-  $("svdPeakHint").innerHTML = !P.rows.length ? "" : P.useCorr
-    ? "数字は「ピーク面積の増減」と「各成分のスコアの増減」の相関 (−1〜1) です。<b style=\"color:#3b82c4\">青</b>は一緒に増える、<b style=\"color:#c4504f\">赤</b>は逆に動く関係で、色が濃いほど関係が強いことを示します。同じ成分と強く関係するピークは同じ相・化合物の可能性があります。チェックはそのピークの全ファイル分に付きます。"
-    : "スペクトルが 2 本なので、数字は成分スペクトルのそのピーク位置での値 (最大を ±1) です。3 本以上選ぶと、面積の増減との相関で見られます。チェックはそのピークの全ファイル分に付きます。";
-  if (!P.rows.length) { $("svdPeaks").innerHTML = `<tbody><tr><td class="l muted-cell">ピークの表は、解析するスペクトルをフィットすると表示されます。</td></tr></tbody>`; $("svdBulk").innerHTML = ""; return { R, P }; }
-  const comps = R.V.slice(0, R.k).map((v, j) => j);
-  $("svdPeaks").innerHTML = `<thead><tr><th class="l">ピーク</th><th>ファイル数</th>${comps.map(j => `<th><span class="sw2" style="background:${PALETTE[j % PALETTE.length]}"></span>${esc(compName(j))}<br><small>${P.useCorr ? "面積とスコアの相関" : "成分スペクトルの値"}</small></th>`).join("")}<th>関係の強い成分</th><th class="l">帰属 (このピークの全ファイル分)</th></tr></thead><tbody>` +
+    hovertemplate: `${svdCompName(j)}<br>%{text}: %{y:.4g}<extra></extra>` })),
+    { ...base, legend: legendTop, xaxis: xCond, yaxis: { ...ax("スコア"), zeroline: true } }, PCFG);
+  // similarity map: the spectra as points in the plane of the first two SVD components, joined in series order
+  const two = R.V.length >= 2, cv = R.curves.map((c, i) => (numAxis ? +ptOf(c.sp).v : i));
+  Plotly.react("svdMap", [{ x: R.scores.map(s => s[0]), y: two ? R.scores.map(s => s[1]) : R.scores.map(() => 0), mode: "lines+markers+text", type: "scatter", text: labels, textposition: "top center",
+    line: { color: "#b9c2c9", width: 1, dash: "dot" }, marker: { size: 12, color: cv, colorscale: "Viridis", showscale: numAxis, colorbar: numAxis ? { title: { text: esc(axisTitle()) }, thickness: 12 } : undefined, line: { color: "#ffffff", width: 1 } },
+    customdata: R.curves.map(c => c.sp.name), hovertemplate: "%{customdata}<br>(%{x:.4g}, %{y:.4g})<extra></extra>", showlegend: false }],
+    { ...base, xaxis: { ...ax(`特異成分 1 のスコア (${R.pct[0].toFixed(1)} %)`), zeroline: true }, yaxis: { ...ax(two ? `特異成分 2 のスコア (${R.pct[1].toFixed(1)} %)` : "(特異成分が 1 つだけです)"), zeroline: true } }, PCFG);
+  // step 4: NMF
+  const N = nmfModel(R);
+  renderNmf(R, N);
+  const cn = Array.from({ length: N.k }, (_, j) => esc(compName(j))), cc = Array.from({ length: N.k }, (_, j) => PALETTE[j % PALETTE.length]);
+  Plotly.react("nmfSpec", stacked(R.xs, N.H, cn, cc), { ...base, legend: legendTop, xaxis: xAx, yaxis: yHidden("純粋成分 (ずらして表示)") }, PCFG);
+  const frac = S.svd.conc === "frac";
+  Plotly.react("nmfConc", cn.map((nm, j) => ({ x: sx, y: (frac ? N.frac : N.I).map(r => r[j]), mode: "lines+markers", type: "scatter", name: nm, line: { width: 1.8, color: cc[j] }, marker: { size: 9 },
+    text: R.curves.map(c => c.sp.name), hovertemplate: `${nm}<br>%{text}: %{y:.4g}${frac ? " %" : ""}<extra></extra>` })),
+    { ...base, legend: legendTop, xaxis: xCond, yaxis: { ...ax(frac ? "含有率 (強度の割合 %)" : "強度 (含有量の目安)"), rangemode: "tozero", ...(frac ? { range: [0, 105] } : {}) } }, PCFG);
+  $("nmfSum").innerHTML = `純粋成分 ${N.k} 個で、元のデータを残差 <b>${sig(N.lof, 3)} %</b> で再現しています (${N.iters} 回の反復)。` +
+    (N.lof > 5 ? ` <span class="warnline">残差が大きめです。成分を 1 つ増やすか、前処理 (背景・ずれ補正) を見直してください。</span>` : "") +
+    (N.negPct > 2 ? ` <span class="warnline">前処理後のデータに負の値が ${sig(N.negPct, 2)} % あります (背景の引きすぎなど)。NMF では 0 として扱っています。</span>` : "") +
+    " 含有率 % は強度の割合で、重量 % とは一致しません。";
+  // step 5: peaks against the pure components, with the phase assignment of each matched peak
+  const P = svdPeakRows(R, N);
+  const rc = rCrit(P.nMax);
+  $("svdPeakHint").innerHTML = !P.rows.length ? "" :
+    `各成分の欄の大きな数字は「<b>そのピーク位置の強度のうち、その純粋成分が占める割合</b>」(純粋成分のスペクトルと平均の含有率から計算) です。色が濃いほど、その成分のピークです。` +
+    ` 小さな数字は、ピーク面積の変化とその成分の含有率の相関 r と、使ったスペクトルの数 n です (ピークが見つからないファイルやフィットしていないファイルは除いています)。` +
+    (P.nMax < 5 ? ` <span class="warnline">スペクトルが ${P.nMax} 本なので、相関は参考値です。偶然でないと言うには |r| ≥ ${Number.isFinite(rc) ? rc.toFixed(3) : "—"} が必要です。帰属は割合 % を主に使ってください。</span>` : ` |r| ≥ ${rc.toFixed(2)} なら偶然とは言いにくい関係です (p &lt; 0.05)。`) +
+    " チェックはそのピークの全ファイル分に付きます。";
+  if (!P.rows.length) { $("svdPeaks").innerHTML = `<tbody><tr><td class="l muted-cell">ピークの表は、解析するスペクトルをフィットすると表示されます。</td></tr></tbody>`; $("svdBulk").innerHTML = ""; return { R, P, N }; }
+  const comps = Array.from({ length: N.k }, (_, j) => j), shade = v => (Number.isFinite(v) ? `background:rgba(59,130,196,${(0.06 + 0.5 * Math.min(1, v / 100)).toFixed(2)})` : "");
+  $("svdPeaks").innerHTML = `<thead><tr><th class="l">ピーク</th><th>ファイル数</th>${comps.map(j => `<th><span class="sw2" style="background:${PALETTE[j % PALETTE.length]}"></span>${esc(compName(j))}<br><small>割合 % / 相関 r (n)</small></th>`).join("")}<th>主な成分</th><th class="l">帰属 (このピークの全ファイル分)</th></tr></thead><tbody>` +
     P.rows.map((row, gi) => {
-      const pks = groupPeaks(row.g), vals = P.useCorr ? row.cor : row.load;
+      const pks = groupPeaks(row.g), part = row.g.map.size < R.curves.length;
       const chips = S.phases.length ? S.phases.map(ph => {
         const n = pks.filter(p => (p.phases || []).includes(ph.id)).length;
         return `<label class="phchip"><input type="checkbox" data-grph="${gi}:${ph.id}" ${n && n === pks.length ? "checked" : ""} ${n && n < pks.length ? 'data-mixed="1"' : ""}><span class="phsw" style="color:${ph.color}">${symbolText(ph.symbol)}</span>${esc(ph.name)}</label>`;
       }).join("") : '<span class="hint">上で相・化合物を追加してください</span>';
-      return `<tr><td class="l">${esc(groupLabel(row.g))}</td><td>${row.g.map.size}</td>${vals.map((v, j) => `<td style="${shade(v)}${j === row.top ? ";font-weight:600" : ""}">${Number.isFinite(v) ? v.toFixed(3) : "—"}</td>`).join("")}
+      return `<tr><td class="l">${esc(groupLabel(row.g))}</td><td>${row.g.map.size}${part ? ' <span class="partmark" title="一部のファイルでだけ見つかったピーク">一部</span>' : ""}</td>${comps.map(j => {
+          const r = row.cor[j], sig5 = Number.isFinite(row.p[j]) && row.p[j] < 0.05;
+          return `<td style="${shade(row.share[j])}${j === row.top ? ";font-weight:600" : ""}">${Number.isFinite(row.share[j]) ? row.share[j].toFixed(0) + " %" : "—"}<br><small class="corr ${r < 0 ? "neg" : ""}">${Number.isFinite(r) ? `r = ${r >= 0 ? "+" : "−"}${Math.abs(r).toFixed(2)}${sig5 ? "*" : ""} (${row.n[j]})` : "r —"}</small></td>`; }).join("")}
         <td>${row.top >= 0 ? esc(compName(row.top)) : "—"}</td><td class="l phcell">${chips}</td></tr>`;
     }).join("") + "</tbody>";
   $("svdPeaks").querySelectorAll("[data-mixed]").forEach(el => { el.indeterminate = true; });
   $("svdPeaks")._rows = P.rows;
   renderSvdBulk(P, comps);
-  return { R, P };
+  return { R, P, N };
 }
 const onSvdSetting = e => {
   const t = e.target, cfg = S.svd, all = sortedSpecs();
@@ -3830,13 +4172,16 @@ const onSvdSetting = e => {
     t.checked ? cur.add(id) : cur.delete(id);
     cfg.samples = all.map(sp => sp.id).filter(x => cur.has(x));
   } else if (t.dataset.svdk === "center") cfg.center = t.checked;
-  else if (t.dataset.svdk === "mode") cfg.mode = t.value;
+  else if (["mode", "align", "norm", "conc"].includes(t.dataset.svdk)) cfg[t.dataset.svdk] = t.value;
   else if (t.dataset.svdk) { const v = parseFloat(t.value); cfg[t.dataset.svdk] = Number.isFinite(v) ? v : NaN; }
   else return;
   renderSvd();
 };
-$("svdSet").addEventListener("change", onSvdSetting);
-$("svdKCard").addEventListener("change", onSvdSetting);
+["svdSet", "svdPre", "svdKCard", "nmfSet"].forEach(id => $(id).addEventListener("change", onSvdSetting));
+document.querySelector(".svdtoc").addEventListener("click", e => {
+  const a = e.target.closest("a[href^='#']"); if (!a) return;
+  e.preventDefault(); $(a.getAttribute("href").slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
 let svdNameTimer = 0;
 $("svdComps").addEventListener("input", e => {
   const t = e.target.closest("[data-svdname]");
@@ -3858,7 +4203,7 @@ function svdTrendFig(key) { // each graph keeps its own axis / legend settings, 
 }
 // the graphs: one per component (peaks whose strongest relation is that component; those moving the other way are drawn dashed)
 // or one per assigned phase (plus one for peaks not assigned yet)
-function svdTrendGroups(R, P) {
+function svdTrendGroups(N, P) {
   const by = S.svd.tr.by;
   if (by === "phase") {
     const out = S.phases.map(ph => ({ key: `p${ph.id}`, title: `${ph.name} のピーク`, color: ph.color,
@@ -3867,8 +4212,8 @@ function svdTrendGroups(R, P) {
     if (none.length) out.push({ key: "p0", title: "未帰属のピーク", color: "#7d8b95", rows: none.map(r => ({ row: r, neg: false })) });
     return out;
   }
-  return Array.from({ length: R.k }, (_, j) => ({ key: `c${j}`, title: `${compName(j)} のピーク`, color: PALETTE[j % PALETTE.length],
-    rows: P.rows.filter(r => r.top === j).map(r => { const v = (P.useCorr ? r.cor : r.load)[j]; return { row: r, neg: Number.isFinite(v) && v < 0 }; }) }));
+  return Array.from({ length: N.k }, (_, j) => ({ key: `c${j}`, title: `${compName(j)} のピーク`, color: PALETTE[j % PALETTE.length],
+    rows: P.rows.filter(r => r.top === j).map(r => { const v = r.cor[j]; return { row: r, neg: Number.isFinite(v) && v < 0 }; }) }));
 }
 // one peak's values over the analysed spectra in the chosen quantity
 function svdTrendPoints(row, curves, qty, numAxis) {
@@ -3887,12 +4232,12 @@ function svdTrendPoints(row, curves, qty, numAxis) {
   }
   return pts.filter(o => Number.isFinite(o.v));
 }
-function renderSvdTrends(R, P) {
+function renderSvdTrends(R, P, N) {
   const bar = $("svdTrBar"), box = $("svdTrends"), tr = S.svd.tr;
   const numAxis = !!R && S.axis?.kind === "num" && R.curves.every(c => ptOf(c.sp));
   const condNote = !S.axis ? `<span class="warnline">データの条件 (横軸) がまだ決まっていないため、ファイル名で並べています。</span>`
     : R && !R.curves.every(c => ptOf(c.sp)) ? `<span class="warnline">条件の値が入っていないファイルがあるため、ラベルとして並べています。</span>` : `<span>横軸: <b>${esc(axisTitle())}</b></span>`;
-  bar.innerHTML = `<label class="f">グラフの分け方<select data-svdtr="by"><option value="comp" ${tr.by === "comp" ? "selected" : ""}>成分ごと (④の表の「関係の強い成分」)</option>
+  bar.innerHTML = `<label class="f">グラフの分け方<select data-svdtr="by"><option value="comp" ${tr.by === "comp" ? "selected" : ""}>純粋成分ごと (⑤の表の「主な成分」)</option>
       <option value="phase" ${tr.by === "phase" ? "selected" : ""}>帰属した相・化合物ごと</option></select></label>
     <label class="f">縦軸<select data-svdtr="qty">${SVD_TQ.map(([v, l]) => `<option value="${v}" ${tr.qty === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label class="c"><input type="checkbox" data-svdtr="line" ${tr.line ? "checked" : ""}>点を線で結ぶ</label>
@@ -3901,8 +4246,8 @@ function renderSvdTrends(R, P) {
     box.dataset.sig = ""; box.innerHTML = `<p class="hint">${!R ? "特異値解析ができると表示されます。" : "解析するスペクトルをフィットすると表示されます。"}</p>`;
     return;
   }
-  const groups = svdTrendGroups(R, P), curves = R.curves;
-  if (!groups.length) { box.dataset.sig = ""; box.innerHTML = `<p class="hint">相・化合物がまだありません。④で追加して帰属するか、分け方を「成分ごと」にしてください。</p>`; return; }
+  const groups = svdTrendGroups(N, P), curves = R.curves;
+  if (!groups.length) { box.dataset.sig = ""; box.innerHTML = `<p class="hint">相・化合物がまだありません。⑤で追加して帰属するか、分け方を「純粋成分ごと」にしてください。</p>`; return; }
   const sigKey = tr.by + "|" + groups.map(G => `${G.key}:${G.title}:${G.rows.map(o => seriesKey(o.row.g) + (o.neg ? "-" : "")).join(".")}`).join("|") + "|" + groups.map(G => (svdTrendFig(G.key).order || []).join(".")).join("|");
   if (box.dataset.sig !== sigKey) {
     box.dataset.sig = sigKey;
@@ -3929,7 +4274,7 @@ function renderSvdTrends(R, P) {
     const defTitle = `${G.title}: ${svdTqLabel(tr.qty)}`;
     q("title").placeholder = defTitle; card.querySelector(".savebar").dataset.base = f.title || defTitle;
     if (!G.rows.length) {
-      div.hidden = true; empty.hidden = false; empty.textContent = "この成分と最も強く関係するピークはありません。";
+      div.hidden = true; empty.hidden = false; empty.textContent = "この成分が主な成分になっているピークはありません。";
       Plotly.purge(div); continue;
     }
     div.hidden = false; empty.hidden = true;
@@ -3984,14 +4329,17 @@ $("svdGuideBtn").addEventListener("click", () => {
   renderSvd();
 });
 /* step 4 bulk assignment: one rule ("peaks that move with component j, at least this strongly") → add / remove a phase on all of them */
-const SVDB = { comp: 0, dir: "pos", min: 0.7, top: true, ph: null, undo: null, P: null };
+const SVDB = { comp: 0, by: "share", minShare: 60, dir: "pos", min: 0.7, top: true, ph: null, undo: null, P: null };
+// which rows a rule picks: by the component's share of the intensity at the peak (default), or by the correlation of the peak area with
+// the component's content
 function svdBulkTargets(P = SVDB.P) {
   if (!P) return [];
   return P.rows.filter(row => {
-    const v = (P.useCorr ? row.cor : row.load)[SVDB.comp];
+    if (SVDB.top && row.top !== SVDB.comp) return false;
+    if (SVDB.by === "share") { const v = row.share[SVDB.comp]; return Number.isFinite(v) && v >= SVDB.minShare; }
+    const v = row.cor[SVDB.comp];
     if (!Number.isFinite(v) || Math.abs(v) < SVDB.min) return false;
-    if (SVDB.dir === "pos" ? v <= 0 : SVDB.dir === "neg" ? v >= 0 : false) return false;
-    return !SVDB.top || row.top === SVDB.comp;
+    return SVDB.dir === "pos" ? v > 0 : SVDB.dir === "neg" ? v < 0 : true;
   });
 }
 function renderSvdBulk(P, comps) {
@@ -4000,53 +4348,67 @@ function renderSvdBulk(P, comps) {
   if (!S.phases.some(ph => ph.id === SVDB.ph)) SVDB.ph = S.phases[0]?.id ?? null;
   const box = $("svdBulk");
   if (!S.phases.length) { box.innerHTML = `<span class="hint">まとめて帰属するには、上で相・化合物を追加してください。</span>`; return; }
-  const n = svdBulkTargets(P).length, opt = (v, cur, t) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${t}</option>`;
+  const n = svdBulkTargets(P).length, opt = (v, cur, t) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${t}</option>`, share = SVDB.by === "share";
   box.innerHTML = `<b class="svdbulk-t">まとめて帰属</b>
     <label class="f">成分<select data-svdb="comp">${comps.map(j => opt(j, SVDB.comp, esc(compName(j)))).join("")}</select></label>
-    <label class="f">動き方<select data-svdb="dir">${opt("pos", SVDB.dir, "一緒に増える (青)")}${opt("neg", SVDB.dir, "逆に動く (赤)")}${opt("both", SVDB.dir, "どちらも")}</select></label>
-    <label class="f">関係の強さ (絶対値)<span class="inl"><input type="number" data-svdb="min" min="0" max="1" step="0.05" value="${SVDB.min}">以上</span></label>
-    <label class="chk"><input type="checkbox" data-svdb="top" ${SVDB.top ? "checked" : ""}>「関係の強い成分」がこの成分のピークだけ</label>
+    <label class="f">選び方<select data-svdb="by">${opt("share", SVDB.by, "強度に占める割合で (おすすめ)")}${opt("corr", SVDB.by, "含有率との相関で")}</select></label>
+    <label class="f" ${share ? "" : "hidden"}>割合<span class="inl"><input type="number" data-svdb="minShare" min="0" max="100" step="5" value="${SVDB.minShare}">% 以上</span></label>
+    <label class="f" ${share ? "hidden" : ""}>動き方<select data-svdb="dir">${opt("pos", SVDB.dir, "一緒に増える (r が正)")}${opt("neg", SVDB.dir, "逆に動く (r が負)")}${opt("both", SVDB.dir, "どちらも")}</select></label>
+    <label class="f" ${share ? "hidden" : ""}>相関の強さ (絶対値)<span class="inl"><input type="number" data-svdb="min" min="0" max="1" step="0.05" value="${SVDB.min}">以上</span></label>
+    <label class="chk"><input type="checkbox" data-svdb="top" ${SVDB.top ? "checked" : ""}>「主な成分」がこの成分のピークだけ</label>
     <label class="f">相・化合物<select data-svdb="ph">${S.phases.map(ph => opt(ph.id, SVDB.ph, `${symbolText(ph.symbol)} ${esc(ph.name)}`)).join("")}</select></label>
     <span class="svdbulk-n">対象: <b>${n}</b> 本のピーク</span>
     <button type="button" class="primary" data-svdbact="add" ${n ? "" : "disabled"}>帰属を付ける</button>
     <button type="button" data-svdbact="del" ${n ? "" : "disabled"}>この相の帰属を外す</button>
     <button type="button" data-svdbact="undo" ${SVDB.undo ? "" : "disabled"}>元に戻す</button>`;
-  // light up the rows the rule picks, so it is visible before pressing
-  const pick = new Set(svdBulkTargets(P));
-  $("svdPeaks").querySelectorAll("tbody tr").forEach((tr, gi) => tr.classList.toggle("bulkpick", pick.has(P.rows[gi])));
+  svdBulkMark();
+}
+// light up the rows the rule picks, so it is visible before pressing
+function svdBulkMark() {
+  const pick = new Set(svdBulkTargets()), n = pick.size;
+  const nb = $("svdBulk").querySelector(".svdbulk-n b"); if (nb) nb.textContent = n;
+  $("svdBulk").querySelectorAll("[data-svdbact=add],[data-svdbact=del]").forEach(b => { b.disabled = !n; });
+  $("svdPeaks").querySelectorAll("tbody tr").forEach((tr, gi) => tr.classList.toggle("bulkpick", pick.has(SVDB.P?.rows[gi])));
 }
 $("svdBulk").addEventListener("input", e => {
   const t = e.target.closest("[data-svdb]"); if (!t) return;
   const k = t.dataset.svdb;
   if (k === "top") SVDB.top = t.checked;
-  else if (k === "min") { const v = parseFloat(t.value); if (!Number.isFinite(v)) return; SVDB.min = Math.min(1, Math.max(0, v)); }
+  else if (k === "min" || k === "minShare") { const v = parseFloat(t.value); if (!Number.isFinite(v)) return; SVDB[k] = Math.min(k === "min" ? 1 : 100, Math.max(0, v)); }
   else if (k === "comp" || k === "ph") SVDB[k] = +t.value;
   else SVDB[k] = t.value;
-  const n = svdBulkTargets().length, pick = new Set(svdBulkTargets());
-  $("svdBulk").querySelector(".svdbulk-n b").textContent = n;
-  $("svdBulk").querySelectorAll("[data-svdbact=add],[data-svdbact=del]").forEach(b => { b.disabled = !n; });
-  $("svdPeaks").querySelectorAll("tbody tr").forEach((tr, gi) => tr.classList.toggle("bulkpick", pick.has(SVDB.P?.rows[gi])));
+  if (k === "by") { renderSvdBulk(SVDB.P, Array.from({ length: SVDB.P?.rows[0]?.share.length || 1 }, (_, j) => j)); return; }
+  svdBulkMark();
 });
 $("svdBulk").addEventListener("click", e => {
   const b = e.target.closest("[data-svdbact]"); if (!b || b.disabled) return;
   const act = b.dataset.svdbact;
-  if (act === "undo") {
-    for (const [p, ph] of SVDB.undo || []) p.phases = ph;
-    SVDB.undo = null; renderSvd(); scheduleAutosave(); toastSay("まとめて帰属を元に戻しました。"); return;
+  if (act === "undo") { // take back only what that step changed (later edits by hand stay)
+    const U = SVDB.undo; SVDB.undo = null;
+    if (!U) return;
+    let n = 0;
+    for (const p of U.peaks) {
+      if (!S.specs.some(sp => sp.peaks.includes(p))) continue; // the peak was re-detected since
+      const set = new Set(p.phases || []);
+      U.add ? set.delete(U.ph) : set.add(U.ph);
+      p.phases = S.phases.map(x => x.id).filter(id => set.has(id)); n++;
+    }
+    renderSvd(); scheduleAutosave();
+    toastSay(n ? "まとめて帰属を元に戻しました。" : "元に戻せるピークがありません (ピークを検出し直したため)。"); return;
   }
   const rows = svdBulkTargets(), ph = S.phases.find(x => x.id === SVDB.ph);
   if (!rows.length || !ph) return;
-  const undo = [];
+  const changed = [];
   let nPk = 0;
   for (const row of rows) for (const p of groupPeaks(row.g)) {
-    undo.push([p, (p.phases || []).slice()]);
-    const set = new Set(p.phases || []);
+    const set = new Set(p.phases || []), had = set.has(ph.id);
+    if (act === "add" ? had : !had) continue; // only peaks this step really changes can be taken back
     act === "add" ? set.add(ph.id) : set.delete(ph.id);
-    p.phases = S.phases.map(x => x.id).filter(id => set.has(id)); nPk++;
+    p.phases = S.phases.map(x => x.id).filter(id => set.has(id)); changed.push(p); nPk++;
   }
-  SVDB.undo = undo;
+  SVDB.undo = changed.length ? { peaks: changed, ph: ph.id, add: act === "add" } : null;
   renderSvd(); scheduleAutosave();
-  toastSay(`${rows.length} 本のピーク (全ファイルで ${nPk} 個) ${act === "add" ? `に「${ph.name}」を帰属しました` : `から「${ph.name}」を外しました`}。`);
+  toastSay(`${rows.length} 本のピーク (全ファイルで ${nPk} 個を変更) ${act === "add" ? `に「${ph.name}」を帰属しました` : `から「${ph.name}」を外しました`}。`);
 });
 $("svdPeaks").addEventListener("change", e => {
   const t = e.target.closest("[data-grph]");
@@ -4343,40 +4705,60 @@ function xlSummarySheet(W, made) { // written last (it lists the other sheets), 
       MODEL_LABEL[sp.st.model] || sp.st.model, sp.peaks.length, sp.fit ? sp.fit.r2 : "未フィット", sp.refId != null ? peakLabel(sp, sp.refId) : "なし"]));
   W.finish();
 }
-// the SVD: settings and the singular values on the left; then the singular value table, the component spectra (one column each),
-// the scores (one row per spectrum) and the peaks against the components with their assignments
+// the multivariate analysis: settings on the left; then the preprocessed spectra, the singular values, the SVD scores, the pure (NMF)
+// component spectra, the contents, and the peaks against the pure components with their assignments
 function xlSvdSheet(wb, R) {
-  const W = xlSheet(wb, "特異値解析"), N = xlNotes();
+  const W = xlSheet(wb, "特異値解析"), N = xlNotes(), M = nmfModel(R), P = svdPeakRows(R, M), u = UNIT(R.curves[0].sp.kind) || "x";
   N.add("解析したスペクトル", `${R.m} 個`);
-  N.add("縦軸の値", modeText(S.svd.mode));
   N.add("範囲", `${sig(R.lo, 6)} – ${sig(R.hi, 6)} ${UNIT(R.curves[0].sp.kind)} (${R.n} 点)`);
+  N.add("■ 前処理");
+  N.add("背景 (縦軸の値)", modeText(S.svd.mode) + (R.curves.some(c => c.est) ? " (フィット前のファイルは各ファイルのベースライン設定で推定)" : ""));
+  N.add("横軸のずれ補正", optText(SVD_ALIGN, S.svd.align) + (S.svd.align !== "none" ? ` (最大 ${sig(R.maxS, 3)})` : ""));
+  N.add("強度の規格化", optText(SVD_NORM, S.svd.norm));
+  N.add("■ SVD");
   N.add("平均を引く", S.svd.center ? "する" : "しない");
   N.add("推定成分数 (IND 法)", R.kInd);
   N.add("推定成分数 (累積 99 %)", R.k99);
-  N.add("出力した成分数", R.k);
-  for (let j = 0; j < R.k; j++) if (compCustom(j)) N.add(`成分 ${j + 1} の名前`, compName(j));
+  N.add("使った成分数", R.k);
+  N.add("■ NMF");
+  N.add("純粋成分の数", M.k);
+  N.add("再現の残差 %", +M.lof.toPrecision(4));
+  for (let j = 0; j < M.k; j++) if (compCustom(j)) N.add(`成分 ${j + 1} の名前`, compName(j));
   if (R.skipped.length) N.add("使えなかったもの", R.skipped.join(", "));
+  if (R.notes.length) N.add("注意", R.notes.join(" "));
   N.gap(); N.add("■ 列の内容");
   for (const [k, v] of XL_COLOR_NOTE.slice(0, 2)) N.add(k, v);
-  N.add("すべて", "値: 特異値分解の結果 (Excel の式では再現できないため数値)");
-  N.add("行列", "M (スペクトル × 測定点) = U・Σ・Vᵀ");
-  N.add("成分スペクトル", "V の列 (長さ 1 のベクトル)");
-  N.add("スコア", "U × 特異値。M ≈ スコア × 成分スペクトル");
-  N.add("IND", "Malinowski の指標関数。最小の数が成分数の目安");
-  N.add("ピークの表", R.curves.length >= 3 ? "面積の変化と各成分のスコアの相関係数" : "成分スペクトルのその位置の値 (最大を ±1)");
+  N.add("すべて", "値: 多変量解析の結果 (Excel の式では再現できないため数値)");
+  N.add("前処理後", "背景・ずれ補正・規格化をしたあと、共通の横軸に直線補間した値");
+  N.add("ずれ", "各スペクトルの横軸から引いた量");
+  N.add("SVD", "M (スペクトル × 測定点) = U・Σ・Vᵀ。スコア = U × 特異値");
+  N.add("IND", "Malinowski の指標関数 (平均を引いたときは自由度を 1 減らす)。最小の数が成分数の目安");
+  N.add("NMF", "X ≈ W・H (W, H ≥ 0)。H = 純粋成分のスペクトル (最大 = 1)、W = 含有量");
+  N.add("含有率 %", "W × 純粋成分の面積 の、成分間での割合。強度の割合で、重量 % とは一致しない");
+  N.add("割合 % (ピーク表)", "そのピーク位置の強度のうち、各純粋成分が占める割合 (平均の含有量で計算)");
+  N.add("相関 r と n", "ピーク面積と含有量の相関係数と、使ったスペクトルの数 (ピークのないファイルは除く)");
+  N.add("p 値", "相関が偶然である確率の目安 (t 検定、自由度 n − 2)");
   W.info(N.rows);
-  let col = W.table(4, [{ h: "成分" }, { h: "特異値", calc: true }, { h: "寄与率 %", calc: true }, { h: "累積 %", calc: true }, { h: "IND", calc: true }, { h: "残差 RMS", calc: true }],
+  let col = W.table(4, [{ h: "スペクトル" }, { h: axisTitle() }, { h: `ずれ (${u})`, calc: true }, { h: "規格化で割った値", calc: true }],
+    R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), c.d || 0, R.nf[i]]));
+  col = W.table(col, [{ h: `横軸 (${u})` }, ...R.curves.map(c => ({ h: `前処理後 ${c.sp.name}`, calc: true }))],
+    Array.from(R.xs, (x, t) => [x, ...R.X.map(r => r[t])]));
+  col = W.table(col, [{ h: "特異成分" }, { h: "特異値", calc: true }, { h: "寄与率 %", calc: true }, { h: "累積 %", calc: true }, { h: "IND", calc: true }, { h: "残差 RMS", calc: true }],
     R.sv.map((s, j) => [j + 1, s, R.pct[j], R.cum[j], Number.isFinite(R.ind[j]) ? R.ind[j] : "", R.rms[j]]));
-  const comps = R.V.slice(0, R.k);
-  col = W.table(col, [{ h: `横軸 (${UNIT(R.curves[0].sp.kind) || "x"})` }, ...comps.map((v, j) => ({ h: compName(j), calc: true }))],
-    Array.from(R.xs, (x, t) => [x, ...comps.map(v => v[t])]));
-  col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...comps.map((v, j) => ({ h: `スコア ${compName(j)}`, calc: true }))],
-    R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...comps.map((v, j) => R.scores[i][j])]));
-  const P = svdPeakRows(R);
-  if (P.rows.length) W.table(col, [{ h: "ピーク" }, { h: "平均中心", calc: true }, { h: "ファイル数" }, ...comps.map((v, j) => ({ h: `${compName(j)} との関係`, calc: true })), { h: "関係の強い成分", calc: true }, { h: "帰属 (相・化合物)" }],
+  const kS = Math.min(R.k, R.V.length);
+  col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...Array.from({ length: kS }, (_, j) => ({ h: `スコア ${svdCompName(j)}`, calc: true }))],
+    R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...R.scores[i].slice(0, kS)]));
+  col = W.table(col, [{ h: `横軸 (${u})` }, ...Array.from({ length: kS }, (_, j) => ({ h: svdCompName(j), calc: true })), ...Array.from({ length: M.k }, (_, j) => ({ h: `純粋成分 ${compName(j)}`, calc: true }))],
+    Array.from(R.xs, (x, t) => [x, ...R.V.slice(0, kS).map(v => v[t]), ...M.H.map(h => h[t])]));
+  col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...Array.from({ length: M.k }, (_, j) => ({ h: `含有率 % ${compName(j)}`, calc: true })), ...Array.from({ length: M.k }, (_, j) => ({ h: `強度 ${compName(j)}`, calc: true }))],
+    R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...Array.from(M.frac[i]), ...Array.from(M.I[i])]));
+  const num = v => (Number.isFinite(v) ? v : "");
+  if (P.rows.length) W.table(col, [{ h: "ピーク" }, { h: "平均中心", calc: true }, { h: "ファイル数" },
+      ...Array.from({ length: M.k }, (_, j) => [{ h: `割合 % ${compName(j)}`, calc: true }, { h: `相関 r ${compName(j)}`, calc: true }, { h: `n ${compName(j)}`, calc: true }, { h: `p ${compName(j)}`, calc: true }]).flat(),
+      { h: "主な成分", calc: true }, { h: "帰属 (相・化合物)" }],
     P.rows.map(row => {
       const names = [...new Set(groupPeaks(row.g).flatMap(p => (p.phases || []).map(id => phaseById(id)?.name).filter(Boolean)))].join("、");
-      return [groupLabel(row.g), row.g.mean, row.g.map.size, ...(P.useCorr ? row.cor : row.load).map(v => (Number.isFinite(v) ? v : "")), row.top >= 0 ? compName(row.top) : "", names];
+      return [groupLabel(row.g), row.g.mean, row.g.map.size, ...Array.from({ length: M.k }, (_, j) => [num(row.share[j]), num(row.cor[j]), row.n[j], num(row.p[j])]).flat(), row.top >= 0 ? compName(row.top) : "", names];
     }));
   W.finish();
 }
@@ -4520,8 +4902,10 @@ async function restoreProject(P, say, { refit = true } = {}) {
   for (const sp of S.specs) for (const p of sp.peaks) { p.phases = (Array.isArray(p.phases) ? p.phases.map(Number) : []).filter(id => phIds.has(id)); if (!p.phases.length) delete p.phases; }
   S.showPhase = P.showPhase !== false;
   const sv = P.svd || {};
-  S.svd = { ...svdDefaults(), samples: Array.isArray(sv.samples) ? ids(sv.samples) : null, mode: MODE_OPTS.some(([v]) => v === sv.mode) ? sv.mode : "raw",
-    xMin: numOr(sv.xMin), xMax: numOr(sv.xMax), center: !!sv.center, k: numOr(sv.k),
+  SVDB.undo = null;
+  S.svd = { ...svdDefaults(), samples: Array.isArray(sv.samples) ? ids(sv.samples) : null, mode: MODE_OPTS.some(([v]) => v === sv.mode) ? sv.mode : "base",
+    xMin: numOr(sv.xMin), xMax: numOr(sv.xMax), center: sv.center == null ? true : !!sv.center, k: numOr(sv.k), kn: numOr(sv.kn), maxShift: numOr(sv.maxShift),
+    align: SVD_ALIGN.some(([v]) => v === sv.align) ? sv.align : "none", norm: SVD_NORM.some(([v]) => v === sv.norm) ? sv.norm : "none", conc: sv.conc === "abs" ? "abs" : "frac",
     names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [],
     tr: { by: sv.tr?.by === "phase" ? "phase" : "comp", qty: SVD_TQ.some(([v]) => v === sv.tr?.qty) ? sv.tr.qty : "area", line: sv.tr?.line !== false },
     tfigs: Object.fromEntries(Object.entries(sv.tfigs && typeof sv.tfigs === "object" ? sv.tfigs : {}).filter(([k]) => /^[cp]\d+$/.test(k)).map(([k, o]) => [k, { ...reviveTrend(o), key: k }])) };
@@ -5011,10 +5395,21 @@ const TIP_SEL = [
   ["[data-cmd=cond]", "各データで何を変えたか (反応時間など) と、各ファイルの値を表で決めます。"],
   ["[data-preset]", "変えたものの名前・単位・種類を、この例で入れます。"],
   ["[data-condv]", "このファイルの値です (例: 24)。空欄のファイルは条件なしとしてファイル名で表示されます。"],
-  ["[data-svdb=comp]", "まとめて帰属する対象を、どの成分との関係で選ぶかです。"],
-  ["[data-svdb=dir]", "その成分と一緒に増えるピーク (表の青)、逆に動くピーク (表の赤)、またはその両方を対象にします。"],
-  ["[data-svdb=min]", "表の数字の絶対値がこの値以上のピークだけを対象にします。0.7〜0.9 くらいが目安です。"],
-  ["[data-svdb=top]", "オンにすると、表の「関係の強い成分」がこの成分になっているピークだけを対象にします。ほかの成分とより強く関係するピークを誤って含めないためです。"],
+  ["[data-svdb=comp]", "まとめて帰属する対象を、どの純粋成分との関係で選ぶかです。"],
+  ["[data-svdb=by]", "「強度に占める割合」は、純粋成分のスペクトルから、そのピーク位置の強度のうちこの成分が何 % かで選びます。スペクトルの本数が少なくても使えます。「含有率との相関」は、ピーク面積が含有率と一緒に動くかで選びます (5 本以上あるときに向きます)。"],
+  ["[data-svdb=minShare]", "ピーク位置の強度のうち、この成分が占める割合がこの値以上のピークを対象にします。50〜80 % くらいが目安です。"],
+  ["[data-svdb=dir]", "含有率と一緒に増えるピーク (r が正)、逆に動くピーク (r が負)、またはその両方を対象にします。"],
+  ["[data-svdb=min]", "相関 r の絶対値がこの値以上のピークだけを対象にします。表の説明に出る「偶然でないと言える |r|」を目安にしてください。"],
+  ["[data-svdb=top]", "オンにすると、表の「主な成分」がこの成分になっているピークだけを対象にします。ほかの成分のピークを誤って含めないためです。"],
+  ["[data-svdk=mode]", "解析に使う縦軸の値です。背景を引くと、背景の形の違いが見かけの成分になるのを防げます。"],
+  ["[data-svdk=align]", "ファイルごとの横軸のずれをそろえます。基準ピーク (Si など) があればその位置で、なければ全体の形の重なりでそろえます。"],
+  ["[data-svdk=maxShift]", "ずれを探す最大の幅です (横軸の単位)。空欄なら XRD 0.3°、IR 10 cm⁻¹ です。"],
+  ["[data-svdk=norm]", "各スペクトルの強度を、面積または最大値でそろえます。試料量や測定時間の違いを消したいときに使います。"],
+  ["[data-svdk=center]", "全スペクトルの平均を引いてから SVD します。試料間で変わった部分だけを見るので、成分の数を決めやすくなります。"],
+  ["[data-svdk=k]", "SVD で使う変化の成分の数です。空欄なら IND 法の推定値を使います。"],
+  ["[data-svdk=kn]", "NMF で取り出す純粋成分の数です。空欄なら ③ の数から自動で決めます (平均を引いたときは +1)。"],
+  ["[data-svdk=conc]", "含有率のグラフを、強度の割合 % で描くか、強度 (含有量の目安) で描くかを選びます。"],
+  [".svdtoc a", "その手順の場所へ移動します。"],
   ["[data-svdb=ph]", "対象のピークに付ける (または外す) 相・化合物です。"],
   ["[data-svdbact=add]", "条件に合うピーク (表で左に青い線が付いた行) すべてに、全ファイル分まとめてこの相・化合物を帰属します。ほかの帰属はそのまま残ります。"],
   ["[data-svdbact=del]", "条件に合うピークすべてから、この相・化合物の帰属だけを外します。"],

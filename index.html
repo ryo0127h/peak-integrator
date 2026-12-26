@@ -396,55 +396,73 @@
   <!-- ===== singular value decomposition ===== -->
   <section id="viewSvd" hidden aria-labelledby="svdTitle">
     <div class="tblhead">
-      <h2 id="svdTitle">特異値解析 (SVD)</h2>
+      <h2 id="svdTitle">特異値解析 (前処理 → SVD → NMF)</h2>
       <div class="btns"><button id="svdGuideBtn" type="button" aria-expanded="true" aria-controls="svdGuide">やり方を隠す</button><button id="xlsxSvd" type="button" data-xlsx="svd">特異値解析を Excel に出力</button></div>
     </div>
+    <nav class="svdtoc" aria-label="特異値解析の手順">
+      <a href="#svdS1">① データ</a><a href="#svdS2">② 前処理</a><a href="#svdS3">③ 成分の数 (SVD)</a><a href="#svdS4">④ 純粋成分 (NMF)</a><a href="#svdS5">⑤ ピークの帰属</a><a href="#svdS6">⑥ ピークの変化</a><a href="#svdS7">⑦ 帰属付きスペクトル</a>
+    </nav>
     <div class="svdguide" id="svdGuide">
-      <div class="svdguide-head"><b>特異値解析のやり方</b><span>何本かのスペクトルが「いくつの成分 (相・化合物) の混ざり具合で説明できるか」を調べる方法です。</span></div>
+      <div class="svdguide-head"><b>やり方</b><span>何本かのスペクトルが「いくつの相・化合物の混ざり具合で説明できるか」を調べ、それぞれの純粋なスペクトルと含有率を取り出します。XRD・IR・ラマン・UV-Vis など、どのスペクトルでも同じ手順です。</span></div>
       <ol class="svdguide-steps">
-        <li><b>データを選ぶ</b> ― 比べたいスペクトル (例: 反応時間 0, 1, 3, 6, 24 h) を 3 本以上選びます。試料の間で変化を見たいなら「平均スペクトルを引く」をオンにします。</li>
-        <li><b>成分の数を決める</b> ― 特異値のグラフで、急に小さくなる手前までが意味のある成分です。アプリの推定 (IND 法) を目安に、「使う成分の数」を決めます。</li>
-        <li><b>成分に名前を付ける</b> ― 成分スペクトルの形 (どこにピークがあるか) と、スコアの変化 (時間とともに増えるか減るか) を見て、「product1」「原料」などの名前を付けます。</li>
-        <li><b>ピークを帰属する</b> ― 表で、各ピークがどの成分と一緒に増減するかを見ます。同じ成分と強く関係するピークどうしは、同じ相・化合物に由来する可能性があります。チェックで相・化合物を帰属します。</li>
-        <li><b>成分ごとにピークの変化を見る</b> ― 成分 (または相・化合物) ごとのグラフで、そこに属するピークの面積や位置が条件 (例: 反応時間) とともにどう変わるかを確かめます。</li>
-        <li><b>帰属の印を付けたスペクトルで比べる</b> ― 帰属した相・化合物の印を付けたまま、スペクトルを重ねて比べ、図として保存します。</li>
+        <li><b>データを選ぶ</b> ― 比べたいスペクトル (例: 反応時間 0, 1, 3, 6, 24 h) を選びます。<b>5 本以上</b>あると結果が安定します。</li>
+        <li><b>前処理</b> ― 精度を決めるいちばん大事な段階です。背景 (ベースライン) を引き、横軸のずれをそろえ、必要なら強度を規格化します。下の「前処理後のスペクトル」で、ピークの位置がそろっているか確かめてください。</li>
+        <li><b>成分の数を決める (SVD)</b> ― 特異値を対数で描いたグラフで、急に小さくなる手前までが意味のある成分です。類似度マップでは、似たスペクトルどうしが近くに並びます。</li>
+        <li><b>純粋成分を取り出す (NMF)</b> ― 決めた数で、負の値を含まない「純粋成分のスペクトル」と「各スペクトルの含有率」を求めます。ピーク位置を文献値と照らして、「ZIF-8」「product1」などの名前を付けます。</li>
+        <li><b>ピークを帰属する</b> ― 各ピークの強度のうち、どの純粋成分が何 % を占めるかが表に出ます。「まとめて帰属」で一度に帰属できます。</li>
+        <li><b>ピークの変化を見る</b> ― 成分 (または相) ごとに、ピークの面積や位置が条件とともにどう変わるかを描きます。</li>
+        <li><b>帰属付きスペクトル</b> ― 帰属の印を付けたまま、スペクトルを重ねて比べ、図として保存します。</li>
       </ol>
-      <p class="hint">はじめに「データの条件」(各データで何を変えたか) を決めておくと、スコアや⑤のグラフの横軸がその値になります。</p>
       <div class="svdguide-read">
-        <div><b>特異値のグラフ</b>大きい順に並んだ「成分の大きさ」。左の数点だけ大きく、あとは低く平らになるのが典型で、平らな部分はノイズです。</div>
-        <div><b>成分スペクトル</b>各成分がどの位置にピークを持つか。上向き・下向きの両方が出ることがあり、下向きは「その成分が増えると減るピーク」です。</div>
-        <div><b>スコア</b>各スペクトルにその成分がどれだけ含まれるか。横軸を時間にしておくと、成分の増減がそのまま見えます。</div>
+        <div><b>SVD (特異値分解)</b>成分の「数」を客観的に決めるための方法。成分スペクトルは数学的な軸で負の値を含むため、物質のスペクトルとしては読みません。</div>
+        <div><b>NMF (非負値行列因子分解)</b>スペクトルも含有率も 0 以上という条件で分ける方法。純物質のスペクトルと、その量の変化として読めます。</div>
+        <div><b>含有率 %</b>各成分が全体の強度に占める割合です。相ごとに散乱・吸収の強さが違うため、重量 % とは一致しません (比べるには標準試料での校正が必要です)。</div>
       </div>
-      <p class="hint">注意: 成分スペクトルは数学的に分けた成分で、純物質のスペクトルそのものとは限りません。帰属は文献値や標準試料と照らして確かめてください。</p>
+      <p class="hint">はじめに「データの条件」(各データで何を変えたか) を決めておくと、含有率やピークの変化のグラフの横軸がその値になります。</p>
     </div>
 
-    <div class="svdstep">
+    <div class="svdstep" id="svdS1">
       <h3><span class="stepno">1</span>解析するデータを選ぶ</h3>
       <p class="condline" id="svdCond"></p>
       <div id="svdSet"></div>
     </div>
 
-    <div class="svdstep">
-      <h3><span class="stepno">2</span>成分の数を決める</h3>
+    <div class="svdstep" id="svdS2">
+      <h3><span class="stepno">2</span>前処理 (背景・横軸のずれ・強度)</h3>
+      <div id="svdPre"></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">前処理後のスペクトル (縦にずらして表示。ピークの位置がそろっているか確かめます)</span><span class="savebar" data-target="svdPrePlot" data-base="前処理後のスペクトル"></span></div><div id="svdPrePlot" class="cplot"></div></div>
+      <p class="cmp-sum" id="svdPreSum"></p>
+    </div>
+
+    <div class="svdstep" id="svdS3">
+      <h3><span class="stepno">3</span>成分の数を決める (SVD)</h3>
       <div class="svdk">
         <div class="svdk-card" id="svdKCard"></div>
         <div class="plotbox svdk-plot"><div class="figbar"><span class="figbar-t">特異値 (大きい順、縦軸は対数)</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div></div>
       </div>
       <p class="cmp-sum" id="svdSum"></p>
-      <details class="sub"><summary>数値の表 (特異値・寄与率・IND・残差)</summary><div class="tblwrap"><table id="svdTbl"></table></div></details>
+      <div class="svdgraphs">
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">類似度マップ (特異成分 1・2 のスコア。近いほど似たスペクトル)</span><span class="savebar" data-target="svdMap" data-base="類似度マップ"></span></div><div id="svdMap" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコアの変化 (条件に対して)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+      </div>
+      <details class="sub"><summary>特異成分のスペクトルと数値の表 (特異値・寄与率・IND・残差)</summary>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">特異成分のスペクトル (縦にずらして表示。負の値を含む数学的な成分です)</span><span class="savebar" data-target="svdComp" data-base="特異成分"></span></div><div id="svdComp" class="cplot"></div></div>
+        <div class="tblwrap"><table id="svdTbl"></table></div></details>
     </div>
 
-    <div class="svdstep">
-      <h3><span class="stepno">3</span>成分に名前を付けて、形と変化を見る</h3>
+    <div class="svdstep" id="svdS4">
+      <h3><span class="stepno">4</span>純粋成分を取り出す (NMF)</h3>
+      <div id="nmfSet"></div>
       <div id="svdComps"></div>
       <div class="svdgraphs">
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">成分スペクトル (どこにピークを持つか)</span><span class="savebar" data-target="svdComp" data-base="成分スペクトル"></span></div><div id="svdComp" class="cplot"></div></div>
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコア (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">純粋成分のスペクトル (縦にずらして表示。最大 = 1)</span><span class="savebar" data-target="nmfSpec" data-base="純粋成分のスペクトル"></span></div><div id="nmfSpec" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">含有率 (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="nmfConc" data-base="含有率"></span></div><div id="nmfConc" class="cplot"></div></div>
       </div>
+      <p class="cmp-sum" id="nmfSum"></p>
     </div>
 
-    <div class="svdstep">
-      <h3><span class="stepno">4</span>ピークを相・化合物に帰属する</h3>
+    <div class="svdstep" id="svdS5">
+      <h3><span class="stepno">5</span>ピークを相・化合物に帰属する</h3>
       <p class="hint" id="svdPeakHint"></p>
       <div class="phasebox" data-phasebox="svd"></div>
       <div class="svdbulk" id="svdBulk"></div>
@@ -452,15 +470,15 @@
     </div>
 
     <div id="svdGraphs">
-      <div class="svdstep">
-        <h3><span class="stepno">5</span>成分ごとに、ピークの変化を見る</h3>
-        <p class="hint">成分 (または帰属した相・化合物) ごとに 1 つのグラフを作り、そこに属するピークの変化を同じグラフに描きます。横軸は「データの条件」で決めた値です。逆に動くピーク (相関が負) は破線で描きます。</p>
+      <div class="svdstep" id="svdS6">
+        <h3><span class="stepno">6</span>成分ごとに、ピークの変化を見る</h3>
+        <p class="hint">純粋成分 (または帰属した相・化合物) ごとに 1 つのグラフを作り、そこに属するピークの変化を同じグラフに描きます。横軸は「データの条件」で決めた値です。その成分の含有率と逆に動くピーク (相関が負) は破線で描きます。</p>
         <div class="svdtrbar" id="svdTrBar"></div>
         <div id="svdTrends" class="svdtrends"></div>
       </div>
-      <div class="svdstep">
-        <h3><span class="stepno">6</span>帰属の印を付けたスペクトルで比べる</h3>
-        <p class="hint">④で帰属した相・化合物の印 (点線と記号) を付けたまま、スペクトルを重ねて比べます。設定は「全データ比較解析」のスペクトルの図と同じです。</p>
+      <div class="svdstep" id="svdS7">
+        <h3><span class="stepno">7</span>帰属の印を付けたスペクトルで比べる</h3>
+        <p class="hint">⑤で帰属した相・化合物の印 (点線と記号) を付けたまま、スペクトルを重ねて比べます。設定は「全データ比較解析」のスペクトルの図と同じです。</p>
         <div id="sfList" class="figlist"></div>
         <div class="btns"><button id="sfigAdd" type="button">＋ 図を追加</button></div>
       </div>
