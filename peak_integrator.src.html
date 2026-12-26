@@ -347,6 +347,13 @@ button.primary-soft { border-color: var(--accent); color: var(--accent); font-we
 .condfoot { justify-content: flex-end; }
 .condline { margin: 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .warnline { color: var(--warn); }
+.svdbulk { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--line, #d9dee5); border-radius: 8px; background: color-mix(in srgb, var(--accent, #3b82c4) 5%, transparent); }
+.svdbulk-t { align-self: center; }
+.svdbulk input[type=number] { width: 5em; }
+.svdbulk .inl { display: flex; gap: 6px; align-items: center; }
+.svdbulk .chk { align-self: center; display: inline-flex; gap: 4px; align-items: center; }
+.svdbulk-n { align-self: center; }
+#svdPeaks tr.bulkpick td:first-child { box-shadow: inset 4px 0 0 var(--accent, #3b82c4); font-weight: 600; }
 .svdtrbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; }
 .svdtrbar label.f { min-width: 14em; }
 .svdtr-cond { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
@@ -892,6 +899,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
       <h3><span class="stepno">4</span>ピークを相・化合物に帰属する</h3>
       <p class="hint" id="svdPeakHint"></p>
       <div class="phasebox" data-phasebox="svd"></div>
+      <div class="svdbulk" id="svdBulk"></div>
       <div class="tblwrap"><table id="svdPeaks"></table></div>
     </div>
 
@@ -3797,7 +3805,7 @@ function renderSvdCore() {
   $("svdPeakHint").innerHTML = !P.rows.length ? "" : P.useCorr
     ? "数字は「ピーク面積の増減」と「各成分のスコアの増減」の相関 (−1〜1) です。<b style=\"color:#3b82c4\">青</b>は一緒に増える、<b style=\"color:#c4504f\">赤</b>は逆に動く関係で、色が濃いほど関係が強いことを示します。同じ成分と強く関係するピークは同じ相・化合物の可能性があります。チェックはそのピークの全ファイル分に付きます。"
     : "スペクトルが 2 本なので、数字は成分スペクトルのそのピーク位置での値 (最大を ±1) です。3 本以上選ぶと、面積の増減との相関で見られます。チェックはそのピークの全ファイル分に付きます。";
-  if (!P.rows.length) { $("svdPeaks").innerHTML = `<tbody><tr><td class="l muted-cell">ピークの表は、解析するスペクトルをフィットすると表示されます。</td></tr></tbody>`; return { R, P }; }
+  if (!P.rows.length) { $("svdPeaks").innerHTML = `<tbody><tr><td class="l muted-cell">ピークの表は、解析するスペクトルをフィットすると表示されます。</td></tr></tbody>`; $("svdBulk").innerHTML = ""; return { R, P }; }
   const comps = R.V.slice(0, R.k).map((v, j) => j);
   $("svdPeaks").innerHTML = `<thead><tr><th class="l">ピーク</th><th>ファイル数</th>${comps.map(j => `<th><span class="sw2" style="background:${PALETTE[j % PALETTE.length]}"></span>${esc(compName(j))}<br><small>${P.useCorr ? "面積とスコアの相関" : "成分スペクトルの値"}</small></th>`).join("")}<th>関係の強い成分</th><th class="l">帰属 (このピークの全ファイル分)</th></tr></thead><tbody>` +
     P.rows.map((row, gi) => {
@@ -3811,6 +3819,7 @@ function renderSvdCore() {
     }).join("") + "</tbody>";
   $("svdPeaks").querySelectorAll("[data-mixed]").forEach(el => { el.indeterminate = true; });
   $("svdPeaks")._rows = P.rows;
+  renderSvdBulk(P, comps);
   return { R, P };
 }
 const onSvdSetting = e => {
@@ -3973,6 +3982,71 @@ $("svdTrBar").addEventListener("change", e => {
 $("svdGuideBtn").addEventListener("click", () => {
   uiPref("svdguide", $("svdGuide").hidden ? "1" : "0");
   renderSvd();
+});
+/* step 4 bulk assignment: one rule ("peaks that move with component j, at least this strongly") → add / remove a phase on all of them */
+const SVDB = { comp: 0, dir: "pos", min: 0.7, top: true, ph: null, undo: null, P: null };
+function svdBulkTargets(P = SVDB.P) {
+  if (!P) return [];
+  return P.rows.filter(row => {
+    const v = (P.useCorr ? row.cor : row.load)[SVDB.comp];
+    if (!Number.isFinite(v) || Math.abs(v) < SVDB.min) return false;
+    if (SVDB.dir === "pos" ? v <= 0 : SVDB.dir === "neg" ? v >= 0 : false) return false;
+    return !SVDB.top || row.top === SVDB.comp;
+  });
+}
+function renderSvdBulk(P, comps) {
+  SVDB.P = P;
+  if (SVDB.comp >= comps.length) SVDB.comp = 0;
+  if (!S.phases.some(ph => ph.id === SVDB.ph)) SVDB.ph = S.phases[0]?.id ?? null;
+  const box = $("svdBulk");
+  if (!S.phases.length) { box.innerHTML = `<span class="hint">まとめて帰属するには、上で相・化合物を追加してください。</span>`; return; }
+  const n = svdBulkTargets(P).length, opt = (v, cur, t) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${t}</option>`;
+  box.innerHTML = `<b class="svdbulk-t">まとめて帰属</b>
+    <label class="f">成分<select data-svdb="comp">${comps.map(j => opt(j, SVDB.comp, esc(compName(j)))).join("")}</select></label>
+    <label class="f">動き方<select data-svdb="dir">${opt("pos", SVDB.dir, "一緒に増える (青)")}${opt("neg", SVDB.dir, "逆に動く (赤)")}${opt("both", SVDB.dir, "どちらも")}</select></label>
+    <label class="f">関係の強さ (絶対値)<span class="inl"><input type="number" data-svdb="min" min="0" max="1" step="0.05" value="${SVDB.min}">以上</span></label>
+    <label class="chk"><input type="checkbox" data-svdb="top" ${SVDB.top ? "checked" : ""}>「関係の強い成分」がこの成分のピークだけ</label>
+    <label class="f">相・化合物<select data-svdb="ph">${S.phases.map(ph => opt(ph.id, SVDB.ph, `${symbolText(ph.symbol)} ${esc(ph.name)}`)).join("")}</select></label>
+    <span class="svdbulk-n">対象: <b>${n}</b> 本のピーク</span>
+    <button type="button" class="primary" data-svdbact="add" ${n ? "" : "disabled"}>帰属を付ける</button>
+    <button type="button" data-svdbact="del" ${n ? "" : "disabled"}>この相の帰属を外す</button>
+    <button type="button" data-svdbact="undo" ${SVDB.undo ? "" : "disabled"}>元に戻す</button>`;
+  // light up the rows the rule picks, so it is visible before pressing
+  const pick = new Set(svdBulkTargets(P));
+  $("svdPeaks").querySelectorAll("tbody tr").forEach((tr, gi) => tr.classList.toggle("bulkpick", pick.has(P.rows[gi])));
+}
+$("svdBulk").addEventListener("input", e => {
+  const t = e.target.closest("[data-svdb]"); if (!t) return;
+  const k = t.dataset.svdb;
+  if (k === "top") SVDB.top = t.checked;
+  else if (k === "min") { const v = parseFloat(t.value); if (!Number.isFinite(v)) return; SVDB.min = Math.min(1, Math.max(0, v)); }
+  else if (k === "comp" || k === "ph") SVDB[k] = +t.value;
+  else SVDB[k] = t.value;
+  const n = svdBulkTargets().length, pick = new Set(svdBulkTargets());
+  $("svdBulk").querySelector(".svdbulk-n b").textContent = n;
+  $("svdBulk").querySelectorAll("[data-svdbact=add],[data-svdbact=del]").forEach(b => { b.disabled = !n; });
+  $("svdPeaks").querySelectorAll("tbody tr").forEach((tr, gi) => tr.classList.toggle("bulkpick", pick.has(SVDB.P?.rows[gi])));
+});
+$("svdBulk").addEventListener("click", e => {
+  const b = e.target.closest("[data-svdbact]"); if (!b || b.disabled) return;
+  const act = b.dataset.svdbact;
+  if (act === "undo") {
+    for (const [p, ph] of SVDB.undo || []) p.phases = ph;
+    SVDB.undo = null; renderSvd(); scheduleAutosave(); toastSay("まとめて帰属を元に戻しました。"); return;
+  }
+  const rows = svdBulkTargets(), ph = S.phases.find(x => x.id === SVDB.ph);
+  if (!rows.length || !ph) return;
+  const undo = [];
+  let nPk = 0;
+  for (const row of rows) for (const p of groupPeaks(row.g)) {
+    undo.push([p, (p.phases || []).slice()]);
+    const set = new Set(p.phases || []);
+    act === "add" ? set.add(ph.id) : set.delete(ph.id);
+    p.phases = S.phases.map(x => x.id).filter(id => set.has(id)); nPk++;
+  }
+  SVDB.undo = undo;
+  renderSvd(); scheduleAutosave();
+  toastSay(`${rows.length} 本のピーク (全ファイルで ${nPk} 個) ${act === "add" ? `に「${ph.name}」を帰属しました` : `から「${ph.name}」を外しました`}。`);
 });
 $("svdPeaks").addEventListener("change", e => {
   const t = e.target.closest("[data-grph]");
@@ -4775,7 +4849,7 @@ function applyCond() {
   afterCondChange();
   toastSay(`条件「${axisTitle()}」を ${filled.length} / ${rows.length} ファイルに設定しました。全グラフの横軸・凡例・並び順に使われます。`);
 }
-$("condRows").addEventListener("input", condPreview);
+$("condRows").addEventListener("input", () => { if ($("condMsg").classList.contains("warn")) condMsg(""); condPreview(); });
 ["condUnit", "condKind"].forEach(id => $(id).addEventListener("input", condPreview));
 $("condKind").addEventListener("change", condPreview);
 document.querySelector(".condpresets").addEventListener("click", e => {
@@ -4937,7 +5011,15 @@ const TIP_SEL = [
   ["[data-cmd=cond]", "各データで何を変えたか (反応時間など) と、各ファイルの値を表で決めます。"],
   ["[data-preset]", "変えたものの名前・単位・種類を、この例で入れます。"],
   ["[data-condv]", "このファイルの値です (例: 24)。空欄のファイルは条件なしとしてファイル名で表示されます。"],
-  ["[data-svdtr=by]", "グラフを成分ごとに分けるか、④で帰属した相・化合物ごとに分けるかを選びます。"],
+  ["[data-svdb=comp]", "まとめて帰属する対象を、どの成分との関係で選ぶかです。"],
+  ["[data-svdb=dir]", "その成分と一緒に増えるピーク (表の青)、逆に動くピーク (表の赤)、またはその両方を対象にします。"],
+  ["[data-svdb=min]", "表の数字の絶対値がこの値以上のピークだけを対象にします。0.7〜0.9 くらいが目安です。"],
+  ["[data-svdb=top]", "オンにすると、表の「関係の強い成分」がこの成分になっているピークだけを対象にします。ほかの成分とより強く関係するピークを誤って含めないためです。"],
+  ["[data-svdb=ph]", "対象のピークに付ける (または外す) 相・化合物です。"],
+  ["[data-svdbact=add]", "条件に合うピーク (表で左に青い線が付いた行) すべてに、全ファイル分まとめてこの相・化合物を帰属します。ほかの帰属はそのまま残ります。"],
+  ["[data-svdbact=del]", "条件に合うピークすべてから、この相・化合物の帰属だけを外します。"],
+  ["[data-svdbact=undo]", "直前のまとめて帰属 (付ける・外す) を取り消して、その前の状態に戻します。"],
+  ["[data-svdtr=by]","グラフを成分ごとに分けるか、④で帰属した相・化合物ごとに分けるかを選びます。"],
   ["[data-svdtr=qty]", "縦軸に描く量です。ピークの大きさが違うものを同じグラフで比べるなら「変化率」、位置の変化を見るなら「中心のずれ」が向いています。"],
   ["[data-svdtr=line]", "同じピークの点を横軸の順に線で結びます。"],
   ["[data-k=legendBy]", "凡例名を自動で付けるときの表記です。条件の値 (例: 24 h)、ファイル名、またはその両方を選べます。"],

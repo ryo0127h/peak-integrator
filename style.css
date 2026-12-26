@@ -345,6 +345,13 @@ button.primary-soft { border-color: var(--accent); color: var(--accent); font-we
 .condfoot { justify-content: flex-end; }
 .condline { margin: 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .warnline { color: var(--warn); }
+.svdbulk { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--line, #d9dee5); border-radius: 8px; background: color-mix(in srgb, var(--accent, #3b82c4) 5%, transparent); }
+.svdbulk-t { align-self: center; }
+.svdbulk input[type=number] { width: 5em; }
+.svdbulk .inl { display: flex; gap: 6px; align-items: center; }
+.svdbulk .chk { align-self: center; display: inline-flex; gap: 4px; align-items: center; }
+.svdbulk-n { align-self: center; }
+#svdPeaks tr.bulkpick td:first-child { box-shadow: inset 4px 0 0 var(--accent, #3b82c4); font-weight: 600; }
 .svdtrbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; }
 .svdtrbar label.f { min-width: 14em; }
 .svdtr-cond { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
