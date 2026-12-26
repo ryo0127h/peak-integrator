@@ -433,6 +433,14 @@ const peakLabel = (sp, id) => peakName(sp, id) || `#${peakNo(sp, id)}`;
 const axisTitle = () => (S.axis ? S.axis.name + (S.axis.unit ? ` (${S.axis.unit})` : "") : "横軸");
 const ptOf = sp => S.axis?.points.find(p => p.id === sp.pt) || null;
 const ptText = sp => ptOf(sp)?.label ?? "";
+// a file's condition as shown in graphs: value and unit ("24 h"), or "" when none is set
+const condText = sp => { const p = ptOf(sp); return p ? p.label + (S.axis.unit ? ` ${S.axis.unit}` : "") : ""; };
+// a file's label by a graph's choice: its condition ("24 h"), its name, or both; a file without a condition shows its name
+function specLabel(sp, by = "cond") {
+  const c = condText(sp);
+  if (!c || by === "name") return sp.name;
+  return by === "both" ? `${c} (${sp.name})` : c;
+}
 const ptIndex = sp => { const i = S.axis ? S.axis.points.findIndex(p => p.id === sp.pt) : -1; return i < 0 ? Infinity : i; };
 // files follow the axis order; unassigned files go last in the order they were added
 // axis order first; otherwise (and among files sharing an axis value) the tab order the user arranged
@@ -548,7 +556,7 @@ function renderTabs() {
     const sel = S.view === "spec" && sp.id === S.activeId;
     return `<div class="tabitem ${sel ? "sel" : ""}" draggable="true" data-drag="${sp.id}" title="ドラッグで順番を変えられます (Alt + ← / → でも移動)">
       <button class="tab" type="button" role="tab" aria-selected="${sel}" data-tab="${sp.id}" title="${esc(sp.name)}">
-        <span class="dot ${sp.fit ? "on" : ""}" aria-hidden="true"></span><span class="nm">${esc(sp.name)}</span></button>
+        <span class="dot ${sp.fit ? "on" : ""}" aria-hidden="true"></span><span class="nm">${esc(sp.name)}</span>${condText(sp) ? `<span class="tabcond">${esc(condText(sp))}</span>` : ""}</button>
       <button class="tabx" type="button" data-close="${sp.id}" aria-label="${esc(sp.name)} を閉じる" title="閉じる">×</button>
     </div>`;
   });
@@ -599,12 +607,19 @@ function syncDom(sp) {
   $("ptSel").innerHTML = S.axis ? ptOptions(sp) : `<option value="">横軸が未設定</option>`;
   $("ptSel").disabled = !S.axis;
   renderGref();
-  $("ptHint").textContent = S.axis ? `横軸: ${axisTitle()}` : "「全データ比較解析」で横軸を設定すると、ここで値を割り当てられます。";
+  $("ptHint").textContent = S.axis ? `横軸: ${axisTitle()}` : "左の「⓪ データの条件」で何を変えたかを決めると、ここで値を割り当てられます。";
   $("alsBox").hidden = st.bl !== "als";
   $("lamv").textContent = "1e" + (+st.lam).toFixed(2).replace(/\.?0+$/, "");
   const multi = sp.cols.length > 2;
   $("ycolBox").hidden = !multi; $("splitCols").hidden = !multi;
   if (multi) $("ycol").innerHTML = sp.colNames.slice(1).map((nm, j) => `<option value="${j + 1}" ${j + 1 === sp.ycol ? "selected" : ""}>${esc(nm)}</option>`).join("");
+  // step 0: the condition of this file (what was varied, and its value here)
+  const nSet = S.specs.filter(s => ptOf(s)).length;
+  $("condNow").innerHTML = S.axis
+    ? `${esc(S.axis.name)}: <b>${condText(sp) ? esc(condText(sp)) : "このファイルは未設定"}</b><br><span class="hint">${nSet} / ${S.specs.length} ファイルに値あり</span>`
+    : `<span class="hint">まだ決まっていません。${S.specs.length >= 2 ? "複数のデータを比べるときは、最初に決めておくと全グラフに反映されます。" : ""}</span>`;
+  $("condOpen").textContent = S.axis ? "条件を変更する…" : "条件を設定する…";
+  $("condStep").classList.toggle("attn", !S.axis && S.specs.length >= 2);
   // what the data itself covers, next to the range inputs, so the user knows what numbers make sense
   const r = dataRange(sp), u = UNIT(sp.kind);
   document.querySelectorAll("[data-unit]").forEach(e => { e.textContent = u ? `(${u})` : ""; });
@@ -986,6 +1001,21 @@ function renderTrend(qty, fitted, groups) {
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
   xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
+// a saved trend graph's settings (also used for the SVD page's peak graphs), with anything unknown put back to its default
+function reviveTrend(tf) {
+  tf = tf && typeof tf === "object" ? tf : {};
+  const numOr = v => (v === null || v === undefined || v === "" || !Number.isFinite(+v) ? NaN : +v);
+  const f = { ...trendDefaults(), ...tf, names: tf.names && typeof tf.names === "object" ? tf.names : {} };
+  FIG_NUM.forEach(k => { f[k] = numOr(tf[k]); });
+  ["xAuto", "yAuto", "grid", "legend"].forEach(k => { f[k] = tf[k] !== false; });
+  FIG_SIZE.forEach(k => { f[k] = numOr(tf[k]); });
+  f.fontSize = fontOf(f);
+  f.order = Array.isArray(tf.order) ? tf.order.map(String) : [];
+  if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
+  if (f.expMode !== "relayout") f.expMode = "scale";
+  ["xTickMode", "yTickMode"].forEach(k => { if (f[k] !== "round") f[k] = "start"; });
+  return f;
+}
 const seriesKey = g => g.name || sig(g.mean, 4); // legend names follow the peak, by its name or rounded centre
 function renderTrendSettings(series) {
   const f = S.trendFig, box = $("trendSet");
@@ -997,7 +1027,8 @@ function renderTrendSettings(series) {
   box.dataset.sig = key; box.open = !!f.open;
   box.innerHTML = settingsHTML(f, legendRows(rows) || '<span class="hint">グラフに入れたピークがありません。</span>', true);
 }
-const ovDefaultName = sp => sp.name + (ptOf(sp) ? ` (${ptText(sp)})` : "");
+const ovDefaultName = (sp, f) => specLabel(sp, f?.legendBy || "cond");
+const LEGEND_BY = [["cond", "条件の値 (例: 24 h)"], ["both", "条件の値とファイル名"], ["name", "ファイル名"]];
 // "nice" axis numbers: a step of 1, 2, 2.5 or 5 × 10ⁿ giving about `target` ticks, and a range snapped outward to that step
 const tidy = v => +v.toPrecision(12);
 function niceStep(span, target) {
@@ -1034,7 +1065,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({}), ti
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
   xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto",
-  legendPos: "right", names: {}, order: [], open: false });
+  legendPos: "right", legendBy: "cond", names: {}, order: [], open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
 function legendOf(f, T) {
@@ -1065,6 +1096,16 @@ function figText(f) {
 S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true }); // start with one figure showing every file
 const figSpecs = (f, all) => (f.samples === null ? all : all.filter(sp => f.samples.includes(sp.id)));
 const figTitle = (f, i) => f.title || `図 ${i + 1}`;
+// Spectrum figures live in two places with the same cards and settings: the comparison page (S.figs) and the last step of the
+// SVD page (S.sfigs, spectra with their phase marks). A "family" says which list, card prefix, container and plot ids to use.
+const sfigTitle = (f, i) => f.title || `帰属付きスペクトル ${i + 1}`;
+S.sfigs = [{ id: 1, ...figDefaults(), open: false }]; S.nextSfigId = 2;
+const FIG_FAM = {
+  cmp: { list: () => S.figs, pre: "", box: "figList", plot: "fig-", title: figTitle, newId: () => S.nextFigId++ },
+  svd: { list: () => S.sfigs, pre: "s", box: "sfList", plot: "sfig-", title: sfigTitle, newId: () => S.nextSfigId++ },
+};
+const isSfig = f => S.sfigs.includes(f);
+const famOf = f => (isSfig(f) ? FIG_FAM.svd : FIG_FAM.cmp);
 const colorOfSpec = (sp, all) => PALETTE[Math.max(0, all.indexOf(sp)) % PALETTE.length]; // a file keeps its colour in every figure
 // the x direction: "auto" follows the file (IR spectra run from high to low wavenumber), or always increasing / always reversed
 const X_DIRS = [["auto", "自動 (IR は反転)"], ["normal", "左 → 右に増加"], ["reverse", "反転 (右 → 左に増加)"]];
@@ -1125,7 +1166,8 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
         <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
           <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div>${tickSel("yTickMode")}</fieldset>
         <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}
-          <label class="f">凡例の位置<select data-k="legendPos">${LEGEND_POS.map(([v, l]) => `<option value="${v}" ${(f.legendPos || "right") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${isTrend ? "" : box("offset", "縦にずらして重ねる") + (isDiff ? box("zero", "差スペクトルの 0 の線") : "") + box("showRef", isDiff ? "元のスペクトルの基準ピーク (Si など) の位置を表示" : "基準ピーク (Si など) の位置を表示") + `
+          <label class="f">凡例の位置<select data-k="legendPos">${LEGEND_POS.map(([v, l]) => `<option value="${v}" ${(f.legendPos || "right") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${isTrend ? "" :
+            `<label class="f">凡例の表記 (自動のとき)<select data-k="legendBy">${LEGEND_BY.map(([v, l]) => `<option value="${v}" ${(f.legendBy || "cond") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`}${isTrend ? "" : box("offset", "縦にずらして重ねる") + (isDiff ? box("zero", "差スペクトルの 0 の線") : "") + box("showRef", isDiff ? "元のスペクトルの基準ピーク (Si など) の位置を表示" : "基準ピーク (Si など) の位置を表示") + `
           <label class="f">基準ピークの表記<input type="text" data-k="refLabel" value="${esc(f.refLabel || "")}" placeholder="自動 (ピーク名)" autocomplete="off"></label>
           <label class="f">基準ピークの描き方<select data-k="refStyle">${REF_STYLES.map(([v, l]) => `<option value="${v}" ${(f.refStyle || "all") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <p class="hint">表記に {pos} と書くとその位置の数値が入ります (例: Si(111) {pos}°)。</p>`}</fieldset>
@@ -1145,14 +1187,14 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
       <div class="btns"><button type="button" data-figact="reset">${isTrend ? "このグラフ" : "この図"}の設定を初期値に戻す</button></div>
       <p class="hint">「自動」のあいだは、データの範囲からきりのよい最小・最大・目盛り間隔 (1, 2, 2.5, 5 × 10ⁿ) を決めて入力欄に表示します。数値を書き換えるとその軸は手動になります。軸名と凡例名は空欄なら自動です。</p>`;
 }
-function figCardHTML(f, i, all) {
-  const shown = figSpecs(f, all);
+function figCardHTML(f, i, all, fam = FIG_FAM.cmp) {
+  const shown = figSpecs(f, all), n = fam.list().length;
   const bySid = new Map(shown.map(sp => [String(sp.id), sp]));
   const names = legendRows(byOrder(f.order, [...bySid.keys()]).map(k => { const sp = bySid.get(k);
-    return [k, sp.name, colorOfSpec(sp, all), { value: f.names[sp.id] || "", placeholder: ovDefaultName(sp) }]; })) || '<span class="hint">表示するデータがありません。</span>';
-  return `<article class="figcard" data-fig="${f.id}">
+    return [k, sp.name, colorOfSpec(sp, all), { value: f.names[sp.id] || "", placeholder: ovDefaultName(sp, f) }]; })) || '<span class="hint">表示するデータがありません。</span>';
+  return `<article class="figcard" data-fig="${fam.pre}${f.id}">
     <div class="fighead">
-      <label class="f figname">図の名前<input type="text" data-k="title" value="${esc(f.title)}" placeholder="図 ${i + 1}" autocomplete="off"></label>
+      <label class="f figname">図の名前<input type="text" data-k="title" value="${esc(f.title)}" placeholder="${esc(fam.title({ title: "" }, i))}" autocomplete="off"></label>
       <label class="f figmode">縦軸の値
         <select data-k="mode">
           <option value="raw" ${f.mode === "raw" ? "selected" : ""}>生データ</option>
@@ -1160,33 +1202,33 @@ function figCardHTML(f, i, all) {
           <option value="height" ${f.mode === "height" ? "selected" : ""}>基準ピークの高さで規格化 (頂点 = 1)</option>
         </select>
       </label>
-      <div class="btns">${figMoveHTML(i, S.figs.length)}${saveBarHTML(`fig-${f.id}`, figTitle(f, i))}<button type="button" data-figact="dup">複製</button>
-        <button type="button" class="danger" data-figact="del" ${S.figs.length === 1 ? "disabled" : ""}>削除</button></div>
+      <div class="btns">${figMoveHTML(i, n)}${saveBarHTML(`${fam.plot}${f.id}`, fam.title(f, i))}<button type="button" data-figact="dup">複製</button>
+        <button type="button" class="danger" data-figact="del" ${n === 1 ? "disabled" : ""}>削除</button></div>
     </div>
     <fieldset class="figsamples"><legend>表示するデータ</legend>
       <label class="c"><input type="checkbox" data-allsamples ${f.samples === null ? "checked" : ""}>すべてのファイル (後から追加したファイルも含む)</label>
       <div class="chips">${all.map(sp => `<label class="chip"><input type="checkbox" data-sample="${sp.id}" ${shown.includes(sp) ? "checked" : ""} ${f.samples === null ? "disabled" : ""}>
-        <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}</label>`).join("")}</div>
+        <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}${condText(sp) ? ` <small class="chipcond">${esc(condText(sp))}</small>` : ""}</label>`).join("")}</div>
     </fieldset>
-    ${figQuickHTML(f, false)}<div class="plotbox figure"><div class="cplot" id="fig-${f.id}"></div><div class="placeholder figempty" hidden>表示するデータを選んでください。</div></div>
+    ${figQuickHTML(f, false)}<div class="plotbox figure"><div class="cplot" id="${fam.plot}${f.id}"></div><div class="placeholder figempty" hidden>表示するデータを選んでください。</div></div>
     <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, names, false, false, byOrder(f.stack, [...bySid.keys()]).map(k => [k, bySid.get(k).name, colorOfSpec(bySid.get(k), all)]))}</details>
   </article>`;
 }
-function renderFigures(all) {
-  const list = $("figList");
+function renderFigures(all, fam = FIG_FAM.cmp) {
+  const list = $(fam.box), figs = fam.list();
   // rebuild the cards only when figures, files or sample choices change, so typing in a card is never interrupted
-  const sig = S.figs.map(f => `${f.id}:${f.samples === null ? "*" : f.samples.join(".")}`).join(",") + "|" + all.map(sp => `${sp.id}:${ovDefaultName(sp)}`).join(",");
-  if (list.dataset.sig !== sig) { list.dataset.sig = sig; list.innerHTML = S.figs.map((f, i) => figCardHTML(f, i, all)).join(""); fillSaveBars(list); }
-  S.figs.forEach((f, i) => renderFigure(f, i, all));
+  const sig = figs.map(f => `${f.id}:${f.samples === null ? "*" : f.samples.join(".")}:${f.legendBy}`).join(",") + "|" + all.map(sp => `${sp.id}:${specLabel(sp, "both")}`).join(",");
+  if (list.dataset.sig !== sig) { list.dataset.sig = sig; list.innerHTML = figs.map((f, i) => figCardHTML(f, i, all, fam)).join(""); fillSaveBars(list); }
+  figs.forEach((f, i) => renderFigure(f, i, all, fam));
   scheduleAutosave();
 }
-function renderFigure(f, i, all) {
-  const card = $("figList").querySelector(`[data-fig="${f.id}"]`);
+function renderFigure(f, i, all, fam = FIG_FAM.cmp) {
+  const card = $(fam.box).querySelector(`[data-fig="${fam.pre}${f.id}"]`);
   if (!card) return;
   const q = k => card.querySelector(`[data-k="${k}"]`), warns = [];
-  const plotDiv = $(`fig-${f.id}`), empty = card.querySelector(".figempty");
-  card.querySelector(`[data-figact="del"]`).disabled = S.figs.length === 1;
-  card.querySelector(".savebar").dataset.base = figTitle(f, i);
+  const plotDiv = $(`${fam.plot}${f.id}`), empty = card.querySelector(".figempty");
+  card.querySelector(`[data-figact="del"]`).disabled = fam.list().length === 1;
+  card.querySelector(".savebar").dataset.base = fam.title(f, i);
   q("mode").value = f.mode;
   // normalized views need a fit and a reference peak in each file; files without them are left out and named
   const chosen = figSpecs(f, all), skipped = [];
@@ -1209,7 +1251,7 @@ function renderFigure(f, i, all) {
   const traces = series.map(({ sp, x, y }) => {
     const off = level.get(String(sp.id)), ys = Float64Array.from(y, v => v + off);
     if (x.length) { x0 = Math.min(x0, x[0]); x1 = Math.max(x1, x[x.length - 1]); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys)); }
-    return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp)), legendrank: rank.get(String(sp.id)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
+    return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp, f)), legendrank: rank.get(String(sp.id)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
   });
   const refs = f.showRef ? refMarks(series, traces, all) : [];
   const pad = 0.04 * ((y1 - y0) || 1), span0 = (y1 - y0) || 1;
@@ -1235,7 +1277,7 @@ function renderFigure(f, i, all) {
   if (phm.length) drawPhaseMarks(phm, span0, traces, shapes, Math.round(T.fs * 0.8));
   const { layout } = plotBase();
   Plotly.react(plotDiv, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
-    margin: T.margin, title: { text: esc(figTitle(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
+    margin: T.margin, title: { text: esc(fam.title(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
     showlegend: f.legend && specs.length <= 20, legend: legendOf(f, T),
     shapes, annotations, xaxis, yaxis }, PCFG);
 }
@@ -1301,16 +1343,28 @@ function refMarks(series, traces, all) {
   });
   return out;
 }
-// "trend" is the area-trend graph, "d<n>" a difference graph, plain numbers spectrum figures. They live in #cmpGraphs / #diffGraphs and share these handlers.
+// "trend" is the area-trend graph, "d<n>" a difference graph, plain numbers spectrum figures. They live in #cmpGraphs / #diffGraphs /
+// #svdGraphs and share these handlers.
+// "s<n>" is a spectrum figure on the SVD page, "t:<key>" a component's peak graph on the SVD page (they live in #svdGraphs).
 const figOf = el => { const id = el.closest("[data-fig]")?.dataset.fig;
-  return id === "trend" ? S.trendFig : id?.startsWith("d") ? S.dfigs.find(f => `d${f.id}` === id) : S.figs.find(f => f.id === +id); };
+  if (id === "trend") return S.trendFig;
+  if (id?.startsWith("t:")) return svdTrendFig(id.slice(2));
+  if (id?.startsWith("d")) return S.dfigs.find(f => `d${f.id}` === id);
+  if (id?.startsWith("s")) return S.sfigs.find(f => `s${f.id}` === id);
+  return S.figs.find(f => f.id === +id); };
 const isDfig = f => S.dfigs.includes(f);
-const redrawFig = f => (f === S.trendFig ? renderCompare() : isDfig(f) ? renderDiff() : renderFigures(sortedSpecs()));
-const onGraphs = (type, fn, capture) => ["cmpGraphs", "diffGraphs"].forEach(id => $(id).addEventListener(type, fn, capture));
+const isTfig = f => !!f && Object.values(S.svd.tfigs || {}).includes(f);
+const redrawFig = f => (f === S.trendFig ? renderCompare() : isDfig(f) ? renderDiff() : isSfig(f) || isTfig(f) ? renderSvd() : renderFigures(sortedSpecs()));
+const onGraphs = (type, fn, capture) => ["cmpGraphs", "diffGraphs", "svdGraphs"].forEach(id => $(id).addEventListener(type, fn, capture));
 $("figAdd").addEventListener("click", () => {
   S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true });
   renderFigures(sortedSpecs());
   $("figList").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("sfigAdd").addEventListener("click", () => {
+  S.sfigs.push({ id: S.nextSfigId++, ...figDefaults(), open: true });
+  renderSvd();
+  $("sfList").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 onGraphs("change", e => {
   const t = e.target, f = figOf(t), all = sortedSpecs();
@@ -1347,8 +1401,9 @@ onGraphs("change", e => {
   redrawFig(f);
 });
 onGraphs("toggle", e => { const f = e.target.matches?.("details") && figOf(e.target); if (f) f.open = e.target.open; }, true);
-const cardOf = f => (f === S.trendFig ? $("trendCard") : document.querySelector(`[data-fig="${isDfig(f) ? "d" : ""}${f.id}"]`));
-const rebuildCards = f => { (f === S.trendFig ? $("trendSet") : isDfig(f) ? $("dfList") : $("figList")).dataset.sig = ""; };
+const cardOf = f => (f === S.trendFig ? $("trendCard") : isTfig(f) ? document.querySelector(`[data-fig="t:${CSS.escape(f.key)}"]`)
+  : document.querySelector(`[data-fig="${isDfig(f) ? "d" : isSfig(f) ? "s" : ""}${f.id}"]`));
+const rebuildCards = f => { (f === S.trendFig ? $("trendSet") : isTfig(f) ? $("svdTrends") : isDfig(f) ? $("dfList") : isSfig(f) ? $("sfList") : $("figList")).dataset.sig = ""; };
 // legend order: ↑↓ move a row; the order covers the rows shown now, keys not shown keep their place after them
 // stacking order (data-sord) works the same way on its own list
 onGraphs("click", e => {
@@ -1380,7 +1435,11 @@ onGraphs("click", e => {
     if (act === "reset") { S.trendFig = { ...trendDefaults(), title: f.title, open: true }; $("trendSet").dataset.sig = ""; renderCompare(); }
     return;
   }
-  const list = isDfig(f) ? S.dfigs : S.figs, i = list.indexOf(f), title = isDfig(f) ? dfigTitle(f, i) : figTitle(f, i);
+  if (isTfig(f)) {
+    if (act === "reset") { Object.assign(f, { ...trendDefaults(), key: f.key, title: f.title, open: true }); rebuildCards(f); renderSvd(); }
+    return;
+  }
+  const list = isDfig(f) ? S.dfigs : isSfig(f) ? S.sfigs : S.figs, i = list.indexOf(f), title = isDfig(f) ? dfigTitle(f, i) : famOf(f).title(f, i);
   if (act === "up" || act === "down") { // move the whole graph card
     const j = act === "up" ? i - 1 : i + 1;
     if (j < 0 || j >= list.length) return;
@@ -1390,7 +1449,7 @@ onGraphs("click", e => {
     cardOf(f)?.scrollIntoView({ block: "nearest" });
     return;
   }
-  if (act === "dup") list.splice(i + 1, 0, { ...structuredClone(f), id: isDfig(f) ? S.nextDfigId++ : S.nextFigId++, title: `${title} のコピー` });
+  if (act === "dup") list.splice(i + 1, 0, { ...structuredClone(f), id: isDfig(f) ? S.nextDfigId++ : famOf(f).newId(), title: `${title} のコピー` });
   if (act === "del" && list.length > 1) list.splice(i, 1);
   if (act === "reset") Object.assign(f, isDfig(f)
     ? { ...dfigDefaults(), title: f.title, allDiffs: f.allDiffs, diffIds: f.diffIds, specIds: f.specIds, open: true }
@@ -1414,11 +1473,12 @@ const dfigTitle = (f, i) => f.title || `差スペクトル ${i + 1}`;
 const COEF = "αβγδεζηθικλμ";
 const coefName = j => COEF[j] || `k${j + 1}`;
 const termsOf = d => (Array.isArray(d.terms) && d.terms.length ? d.terms : [{ b: d.b, k: Number.isFinite(d.k) ? d.k : 1 }]);
-function diffName(d) {
+// by: how files are named in the automatic name — "name" (file names, the default) or a graph's legend choice ("cond" / "both")
+function diffName(d, by = "name") {
   if (d.name) return d.name;
-  const A = specById(d.a), name = id => specById(id)?.name ?? "?";
-  const parts = termsOf(d).map((t, j) => ` − ${d.auto ? `${coefName(j)}×` : t.k !== 1 ? `${sig(t.k, 4)}×` : ""}${name(t.b)}`).join("");
-  return `${A ? A.name : "?"}${parts}${d.auto ? " (係数最適化)" : ""}`;
+  const label = id => { const sp = specById(id); return sp ? specLabel(sp, by === "both" ? "cond" : by) : "?"; };
+  const parts = termsOf(d).map((t, j) => ` − ${d.auto ? `${coefName(j)}×` : t.k !== 1 ? `${sig(t.k, 4)}×` : ""}${label(t.b)}`).join("");
+  return `${label(d.a)}${parts}${d.auto ? " (係数最適化)" : ""}`;
 }
 // "17-18.5, 25–27 ; 30~32" → [[17, 18.5], [25, 27], [30, 32]]
 function parseRanges(s) {
@@ -1563,8 +1623,8 @@ function renderDiffTable() {
   }
 }
 function dfigItems(f, all) {
-  const diffs = (f.allDiffs ? S.diffs : S.diffs.filter(d => f.diffIds.includes(d.id))).map(d => ({ key: `d${d.id}`, d, label: diffName(d), color: diffColor(d) }));
-  const specs = all.filter(sp => f.specIds.includes(sp.id)).map(sp => ({ key: `s${sp.id}`, sp, label: sp.name, ph: ovDefaultName(sp), color: colorOfSpec(sp, all) }));
+  const diffs = (f.allDiffs ? S.diffs : S.diffs.filter(d => f.diffIds.includes(d.id))).map(d => ({ key: `d${d.id}`, d, label: diffName(d), ph: diffName(d, f.legendBy), color: diffColor(d) }));
+  const specs = all.filter(sp => f.specIds.includes(sp.id)).map(sp => ({ key: `s${sp.id}`, sp, label: sp.name, ph: ovDefaultName(sp, f), color: colorOfSpec(sp, all) }));
   return [...diffs, ...specs];
 }
 function dfigCardHTML(f, i, all) {
@@ -1596,8 +1656,8 @@ function renderDiff() {
   renderDiffTable();
   const all = sortedSpecs(), list = $("dfList");
   // rebuild the cards only when graphs, their contents, differences or files change, so typing in a card is never interrupted
-  const sg = S.dfigs.map(f => `${f.id}:${f.allDiffs ? "*" : f.diffIds.join(".")}:${f.specIds.join(".")}`).join(",") + "|" +
-    S.diffs.map(d => `${d.id}:${diffName(d)}`).join(",") + "|" + all.map(sp => `${sp.id}:${ovDefaultName(sp)}`).join(",");
+  const sg = S.dfigs.map(f => `${f.id}:${f.allDiffs ? "*" : f.diffIds.join(".")}:${f.specIds.join(".")}:${f.legendBy}`).join(",") + "|" +
+    S.diffs.map(d => `${d.id}:${diffName(d)}`).join(",") + "|" + all.map(sp => `${sp.id}:${specLabel(sp, "both")}`).join(",");
   if (list.dataset.sig !== sg) { list.dataset.sig = sg; list.innerHTML = S.dfigs.map((f, i) => dfigCardHTML(f, i, all)).join(""); fillSaveBars(list); }
   const g = $("diffGraphs"), two = S.diffLayout.cols === 2, changed = g.classList.contains("cols-2") !== two;
   g.classList.toggle("cols-2", two);
@@ -2500,7 +2560,9 @@ document.addEventListener("click", e => {
 // small matrix M·Mᵀ (Jacobi). The number of large singular values estimates how many independently varying components
 // (phases / compounds) the set holds: Malinowski's indicator function IND and the 99 % cumulative share are given as guides.
 // Component spectra = columns of V (unit length); scores = U·Σ (so M ≈ scores · Vᵀ).
-const svdDefaults = () => ({ samples: null, mode: "raw", xMin: NaN, xMax: NaN, center: false, k: NaN, names: [] });
+// tr: the peak graphs of step 5 (grouped by component or by assigned phase, which quantity, joined by lines);
+// tfigs: each of those graphs' own settings, keyed "c<component index>" or "p<phase id>" ("p0" = not assigned)
+const svdDefaults = () => ({ samples: null, mode: "raw", xMin: NaN, xMax: NaN, center: false, k: NaN, names: [], tr: { by: "comp", qty: "area", line: true }, tfigs: {} });
 S.svd = svdDefaults();
 // a component's display name: what the user typed (e.g. "product1"), else "成分 1"
 const compCustom = j => (S.svd.names?.[j] || "").trim();
@@ -2597,14 +2659,14 @@ function svdPeakRows(R) {
 const groupPeaks = g => [...g.map].map(([sid, p]) => specById(sid)?.peaks.find(x => x.id === p.id)).filter(Boolean);
 function renderSvdSet(all) {
   const cfg = S.svd, box = $("svdSet");
-  const sigKey = all.map(sp => `${sp.id}:${sp.name}`).join(",") + "|" + (cfg.samples === null ? "*" : cfg.samples.join("."));
+  const sigKey = all.map(sp => `${sp.id}:${specLabel(sp, "both")}`).join(",") + "|" + (cfg.samples === null ? "*" : cfg.samples.join("."));
   if (box.dataset.sig !== sigKey) {
     box.dataset.sig = sigKey;
     const num = k => (Number.isFinite(cfg[k]) ? cfg[k] : "");
     box.innerHTML = `<fieldset class="figsamples"><legend>解析するスペクトル (3 本以上がおすすめ)</legend>
         <label class="c"><input type="checkbox" data-svdall ${cfg.samples === null ? "checked" : ""}>すべてのファイル</label>
         <div class="chips">${all.map(sp => `<label class="chip"><input type="checkbox" data-svdsample="${sp.id}" ${cfg.samples === null || cfg.samples.includes(sp.id) ? "checked" : ""} ${cfg.samples === null ? "disabled" : ""}>
-          <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}</label>`).join("")}</div></fieldset>
+          <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}${condText(sp) ? ` <small class="chipcond">${esc(condText(sp))}</small>` : ""}</label>`).join("")}</div></fieldset>
       <div class="svdrow">
         <label class="f">縦軸の値<select data-svdk="mode">${MODE_OPTS.map(([v, l]) => `<option value="${v}" ${cfg.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="f">範囲の下限<input type="number" step="any" data-svdk="xMin" value="${num("xMin")}" placeholder="自動"></label>
@@ -2640,7 +2702,17 @@ function renderSvdComps(R) {
   box.querySelectorAll("[data-svdpct]").forEach(e => { const j = +e.dataset.svdpct; e.textContent = `寄与 ${R.pct[j].toFixed(1)} %`; });
 }
 function renderSvd() {
+  renderFigures(sortedSpecs(), FIG_FAM.svd); // step 6: spectra with their phase marks (needs no decomposition)
+  const res = renderSvdCore();
+  renderSvdTrends(res?.R, res?.P);
+  scheduleAutosave();
+}
+function renderSvdCore() {
   const all = sortedSpecs();
+  const nSet = all.filter(sp => ptOf(sp)).length;
+  $("svdCond").innerHTML = S.axis
+    ? `データの条件: <b>${esc(axisTitle())}</b> (${nSet} / ${all.length} ファイルに値あり)。スコアと⑤のグラフの横軸になります。 <button type="button" class="linkish" data-opencond>変更…</button>`
+    : `<span class="warnline">データの条件 (各データで何を変えたか) がまだ決まっていません。決めると、スコアと⑤のグラフの横軸がその値 (例: 反応時間) になります。</span> <button type="button" class="primary-soft" data-opencond>条件を設定する…</button>`;
   renderSvdSet(all);
   renderPhaseBoxes();
   const guideOpen = uiPref("svdguide") !== "0";
@@ -2655,7 +2727,7 @@ function renderSvd() {
     $("svdKCard").innerHTML = `<div class="lbl">推定される成分の数</div><div class="sub">${esc(R.err)}</div>`;
     $("svdComps").innerHTML = ""; $("svdComps").dataset.sig = ""; $("svdPeakHint").textContent = "";
     $("svdTbl").innerHTML = ""; $("svdPeaks").innerHTML = ""; ids.forEach(id => Plotly.purge(id));
-    return;
+    return null;
   }
   sum.style.color = "";
   if (lq && document.activeElement !== lq) lq.placeholder = `自動 (${sig(R.lo, 5)})`;
@@ -2684,17 +2756,17 @@ function renderSvd() {
     hovertemplate: `${esc(compName(j))}<br>%{x:.4g}: %{y:.4g}<extra></extra>` })),
     { ...base, legend: legendTop, xaxis: { ...ax(xlabelOf(R.curves[0].sp.kind)), autorange: rev ? "reversed" : true }, yaxis: { ...ax("成分スペクトル"), zeroline: true } }, PCFG);
   const numAxis = S.axis?.kind === "num" && R.curves.every(c => ptOf(c.sp));
-  const sx = R.curves.map(c => (numAxis ? +ptOf(c.sp).v : c.sp.name));
+  const sx = R.curves.map(c => (numAxis ? +ptOf(c.sp).v : specLabel(c.sp, "cond")));
   Plotly.react("svdScore", R.V.slice(0, R.k).map((v, j) => ({ x: sx, y: R.scores.map(s => s[j]), mode: "lines+markers", type: "scatter", name: compName(j),
     line: { width: 1.5, color: PALETTE[j % PALETTE.length] }, marker: { size: 9 }, text: R.curves.map(c => c.sp.name),
     hovertemplate: `${esc(compName(j))}<br>%{text}: %{y:.4g}<extra></extra>` })),
-    { ...base, legend: legendTop, xaxis: { ...ax(numAxis ? axisTitle() : "スペクトル"), type: numAxis ? "linear" : "category" }, yaxis: { ...ax("スコア (含まれる量の目安)"), zeroline: true } }, PCFG);
+    { ...base, legend: legendTop, xaxis: { ...ax(S.axis ? axisTitle() : "スペクトル"), type: numAxis ? "linear" : "category" }, yaxis: { ...ax("スコア (含まれる量の目安)"), zeroline: true } }, PCFG);
   // step 4: peaks against components, with the phase assignment of each matched peak
   const P = svdPeakRows(R), shade = v => (Number.isFinite(v) ? `background:${v >= 0 ? "rgba(59,130,196," : "rgba(196,80,79,"}${(0.08 + 0.42 * Math.min(1, Math.abs(v))).toFixed(2)})` : "");
   $("svdPeakHint").innerHTML = !P.rows.length ? "" : P.useCorr
     ? "数字は「ピーク面積の増減」と「各成分のスコアの増減」の相関 (−1〜1) です。<b style=\"color:#3b82c4\">青</b>は一緒に増える、<b style=\"color:#c4504f\">赤</b>は逆に動く関係で、色が濃いほど関係が強いことを示します。同じ成分と強く関係するピークは同じ相・化合物の可能性があります。チェックはそのピークの全ファイル分に付きます。"
     : "スペクトルが 2 本なので、数字は成分スペクトルのそのピーク位置での値 (最大を ±1) です。3 本以上選ぶと、面積の増減との相関で見られます。チェックはそのピークの全ファイル分に付きます。";
-  if (!P.rows.length) { $("svdPeaks").innerHTML = `<tbody><tr><td class="l muted-cell">ピークの表は、解析するスペクトルをフィットすると表示されます。</td></tr></tbody>`; return; }
+  if (!P.rows.length) { $("svdPeaks").innerHTML = `<tbody><tr><td class="l muted-cell">ピークの表は、解析するスペクトルをフィットすると表示されます。</td></tr></tbody>`; return { R, P }; }
   const comps = R.V.slice(0, R.k).map((v, j) => j);
   $("svdPeaks").innerHTML = `<thead><tr><th class="l">ピーク</th><th>ファイル数</th>${comps.map(j => `<th><span class="sw2" style="background:${PALETTE[j % PALETTE.length]}"></span>${esc(compName(j))}<br><small>${P.useCorr ? "面積とスコアの相関" : "成分スペクトルの値"}</small></th>`).join("")}<th>関係の強い成分</th><th class="l">帰属 (このピークの全ファイル分)</th></tr></thead><tbody>` +
     P.rows.map((row, gi) => {
@@ -2708,7 +2780,7 @@ function renderSvd() {
     }).join("") + "</tbody>";
   $("svdPeaks").querySelectorAll("[data-mixed]").forEach(el => { el.indeterminate = true; });
   $("svdPeaks")._rows = P.rows;
-  scheduleAutosave();
+  return { R, P };
 }
 const onSvdSetting = e => {
   const t = e.target, cfg = S.svd, all = sortedSpecs();
@@ -2735,6 +2807,137 @@ $("svdComps").addEventListener("input", e => {
   while (names.length && !names[names.length - 1]) names.pop();
   clearTimeout(svdNameTimer);
   svdNameTimer = setTimeout(renderSvd, 250); // the name boxes stay in place; plots, tables and the saved project pick the name up
+});
+/* ---------- step 5: how each component's (or phase's) peaks change across the spectra ---------- */
+const SVD_TQ = [["area", "面積"], ["ratio", "基準ピークとの面積比"], ["rel", "面積の変化率 (最初のスペクトル = 1)"], ["c", "中心位置 (ピークの位置)"], ["dc", "中心のずれ (最初のスペクトルとの差)"]];
+const svdTqLabel = q => (SVD_TQ.find(([v]) => v === q) || SVD_TQ[0])[1];
+function svdTrendFig(key) { // each graph keeps its own axis / legend settings, made on first use
+  const T = S.svd.tfigs || (S.svd.tfigs = {});
+  if (!T[key]) T[key] = { ...trendDefaults(), key };
+  return T[key];
+}
+// the graphs: one per component (peaks whose strongest relation is that component; those moving the other way are drawn dashed)
+// or one per assigned phase (plus one for peaks not assigned yet)
+function svdTrendGroups(R, P) {
+  const by = S.svd.tr.by;
+  if (by === "phase") {
+    const out = S.phases.map(ph => ({ key: `p${ph.id}`, title: `${ph.name} のピーク`, color: ph.color,
+      rows: P.rows.filter(r => groupPeaks(r.g).some(p => (p.phases || []).includes(ph.id))).map(r => ({ row: r, neg: false })) }));
+    const none = P.rows.filter(r => !groupPeaks(r.g).some(p => (p.phases || []).length));
+    if (none.length) out.push({ key: "p0", title: "未帰属のピーク", color: "#7d8b95", rows: none.map(r => ({ row: r, neg: false })) });
+    return out;
+  }
+  return Array.from({ length: R.k }, (_, j) => ({ key: `c${j}`, title: `${compName(j)} のピーク`, color: PALETTE[j % PALETTE.length],
+    rows: P.rows.filter(r => r.top === j).map(r => { const v = (P.useCorr ? r.cor : r.load)[j]; return { row: r, neg: Number.isFinite(v) && v < 0 }; }) }));
+}
+// one peak's values over the analysed spectra in the chosen quantity
+function svdTrendPoints(row, curves, qty, numAxis) {
+  const pts = curves.map(({ sp }) => {
+    const p = row.g.map.get(sp.id), pt = ptOf(sp);
+    const x = numAxis ? +pt.v : specLabel(sp, "cond");
+    let v = null, e = 0;
+    if (qty === "area" || qty === "rel") { v = p ? p.area : sp.fit ? 0 : null; e = p ? p.areaErr || 0 : 0; }
+    else if (qty === "ratio") { const q = p ? qtyOf(sp, p, "ratio") : null; v = q ? q.v : sp.fit && sp.fit.peaks.some(t => t.id === sp.refId) && !p ? 0 : null; e = q ? q.e || 0 : 0; }
+    else if (qty === "c" || qty === "dc") v = p ? p.c : null;
+    return { x, v, e, zero: !p && v === 0, file: sp.name };
+  });
+  if (qty === "rel" || qty === "dc") { // relative to the first spectrum that has the peak
+    const base = pts.find(o => Number.isFinite(o.v) && (qty === "dc" || o.v > 0))?.v;
+    for (const o of pts) if (Number.isFinite(o.v) && Number.isFinite(base)) { o.v = qty === "rel" ? o.v / base : o.v - base; o.e = qty === "rel" ? o.e / base : 0; } else o.v = null;
+  }
+  return pts.filter(o => Number.isFinite(o.v));
+}
+function renderSvdTrends(R, P) {
+  const bar = $("svdTrBar"), box = $("svdTrends"), tr = S.svd.tr;
+  const numAxis = !!R && S.axis?.kind === "num" && R.curves.every(c => ptOf(c.sp));
+  const condNote = !S.axis ? `<span class="warnline">データの条件 (横軸) がまだ決まっていないため、ファイル名で並べています。</span>`
+    : R && !R.curves.every(c => ptOf(c.sp)) ? `<span class="warnline">条件の値が入っていないファイルがあるため、ラベルとして並べています。</span>` : `<span>横軸: <b>${esc(axisTitle())}</b></span>`;
+  bar.innerHTML = `<label class="f">グラフの分け方<select data-svdtr="by"><option value="comp" ${tr.by === "comp" ? "selected" : ""}>成分ごと (④の表の「関係の強い成分」)</option>
+      <option value="phase" ${tr.by === "phase" ? "selected" : ""}>帰属した相・化合物ごと</option></select></label>
+    <label class="f">縦軸<select data-svdtr="qty">${SVD_TQ.map(([v, l]) => `<option value="${v}" ${tr.qty === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="c"><input type="checkbox" data-svdtr="line" ${tr.line ? "checked" : ""}>点を線で結ぶ</label>
+    <span class="svdtr-cond">${condNote} <button type="button" class="linkish" data-opencond>データの条件を設定・変更…</button></span>`;
+  if (!R || !P || !P.rows.length) {
+    box.dataset.sig = ""; box.innerHTML = `<p class="hint">${!R ? "特異値解析ができると表示されます。" : "解析するスペクトルをフィットすると表示されます。"}</p>`;
+    return;
+  }
+  const groups = svdTrendGroups(R, P), curves = R.curves;
+  if (!groups.length) { box.dataset.sig = ""; box.innerHTML = `<p class="hint">相・化合物がまだありません。④で追加して帰属するか、分け方を「成分ごと」にしてください。</p>`; return; }
+  const sigKey = tr.by + "|" + groups.map(G => `${G.key}:${G.title}:${G.rows.map(o => seriesKey(o.row.g) + (o.neg ? "-" : "")).join(".")}`).join("|") + "|" + groups.map(G => (svdTrendFig(G.key).order || []).join(".")).join("|");
+  if (box.dataset.sig !== sigKey) {
+    box.dataset.sig = sigKey;
+    box.innerHTML = groups.map(G => {
+      const f = svdTrendFig(G.key), keys = byOrder(f.order, G.rows.map(o => seriesKey(o.row.g)));
+      const byK = new Map(G.rows.map(o => [seriesKey(o.row.g), o]));
+      const rows = keys.map(k => { const o = byK.get(k), label = groupLabel(o.row.g) + (o.neg ? " (逆)" : "");
+        return [k, label, PALETTE[P.rows.indexOf(o.row) % PALETTE.length], { value: f.names[k] || "", placeholder: label }]; });
+      return `<article class="figcard" data-fig="t:${G.key}">
+        <div class="fighead"><label class="f figname">グラフの名前<input type="text" data-k="title" value="${esc(f.title)}" autocomplete="off"></label>
+          <span class="tcount"><span class="sw2" style="background:${G.color}"></span>${G.rows.length} 本のピーク</span>
+          <div class="btns">${saveBarHTML(`svdtr-${G.key}`, G.title)}</div></div>
+        <div class="plotbox figure"><div class="cplot" id="svdtr-${G.key}"></div><div class="placeholder figempty" hidden></div></div>
+        <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, legendRows(rows) || '<span class="hint">ピークがありません。</span>', true)}</details></article>`;
+    }).join("");
+    fillSaveBars(box);
+  }
+  const { layout } = plotBase(), showErr = $("showErr").checked && ["area", "ratio", "rel"].includes(tr.qty);
+  const cats = curves.map(c => specLabel(c.sp, "cond"));
+  for (const G of groups) {
+    const f = svdTrendFig(G.key), card = box.querySelector(`[data-fig="t:${G.key}"]`), div = $(`svdtr-${G.key}`);
+    if (!card || !div) continue;
+    const q = k => card.querySelector(`[data-k="${k}"]`), warns = [], empty = card.querySelector(".figempty");
+    const defTitle = `${G.title}: ${svdTqLabel(tr.qty)}`;
+    q("title").placeholder = defTitle; card.querySelector(".savebar").dataset.base = f.title || defTitle;
+    if (!G.rows.length) {
+      div.hidden = true; empty.hidden = false; empty.textContent = "この成分と最も強く関係するピークはありません。";
+      Plotly.purge(div); continue;
+    }
+    div.hidden = false; empty.hidden = true;
+    const rank = new Map(byOrder(f.order, G.rows.map(o => seriesKey(o.row.g))).map((k, i) => [k, i + 1]));
+    const traces = [];
+    let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity;
+    for (const o of G.rows) {
+      const pts = svdTrendPoints(o.row, curves, tr.qty, numAxis), k = seriesKey(o.row.g), color = PALETTE[P.rows.indexOf(o.row) % PALETTE.length];
+      if (!pts.length) continue;
+      for (const t of pts) { const e = showErr ? t.e : 0; y0 = Math.min(y0, t.v - e); y1 = Math.max(y1, t.v + e); if (numAxis) { x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x); } }
+      traces.push({ x: pts.map(t => t.x), y: pts.map(t => t.v), name: esc(f.names[k] || groupLabel(o.row.g) + (o.neg ? " (逆)" : "")), legendrank: rank.get(k),
+        mode: tr.line ? "lines+markers" : "markers", type: "scatter", line: { color, width: 1.6, dash: o.neg ? "dash" : "solid" },
+        marker: { size: 8, color, symbol: pts.map(t => (t.zero ? "circle-open" : "circle")), line: { width: pts.map(t => (t.zero ? 2 : 1)), color: pts.map(t => (t.zero ? color : "#ffffff")) } },
+        error_y: { type: "data", array: pts.map(t => t.e), visible: showErr, color, thickness: 1, width: 3 },
+        customdata: pts.map(t => t.file), hovertemplate: `%{customdata}<br>${esc(groupLabel(o.row.g))}: %{y:.4g}<extra></extra>` });
+    }
+    if (f.xAuto && numAxis) { const nx = niceAxis(x0, x1, 8, false); if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step }); }
+    if (f.yAuto) { const ny = niceAxis(y0, y1, 6, ["area", "ratio"].includes(tr.qty)); if (ny) Object.assign(f, { yMin: ny.min, yMax: ny.max, yStep: ny.step }); }
+    const xDefault = numAxis ? axisTitle() : S.axis ? axisTitle() : "スペクトル", yDefault = svdTqLabel(tr.qty);
+    q("xTitle").placeholder = xDefault; q("yTitle").placeholder = yDefault;
+    ["xAuto", "xMin", "xMax", "xStep"].forEach(k => { q(k).disabled = !numAxis; });
+    card.querySelector(".xcat-note").hidden = numAxis;
+    if (!card.contains(document.activeElement)) {
+      if (document.activeElement !== q("title")) q("title").value = f.title;
+      FIG_NUM.forEach(k => { if (q(k)) q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
+      FIG_BOOL.forEach(k => { if (q(k)) q(k).checked = !!f[k]; });
+    }
+    const T = figText(f), xt = f.xTitle || xDefault, yt = f.yTitle || yDefault, warn = m => warns.push(m);
+    const xaxis = numAxis ? ovAxis(xt, f.xMin, f.xMax, f.xStep, false, f.grid, warn, T, f.xTickMode)
+      : { ...ovAxis(xt, NaN, NaN, NaN, false, f.grid, warn, T), type: "category", categoryorder: "array", categoryarray: cats };
+    const yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, warn, T, f.yTickMode);
+    if (f.xAuto && numAxis && xaxis.range) { const pad = (f.xMax - f.xMin) * 0.04; xaxis.range = [f.xMin - pad, f.xMax + pad]; }
+    if (f.yAuto && yaxis.range) { const pad = (f.yMax - f.yMin) * 0.04; yaxis.range = [f.yMin - pad, f.yMax + pad]; }
+    if (tr.qty === "ratio" && !traces.length) warns.push("基準ピークが設定されていないため表示できません。縦軸を「面積」にしてください。");
+    const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
+    Plotly.react(div, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
+      margin: T.margin, title: { text: esc(f.title || defTitle), font: { size: T.title, color: "#18222b" }, x: 0.02 },
+      showlegend: f.legend, legend: legendOf(f, T), xaxis, yaxis }, PCFG);
+  }
+}
+$("svdTrBar").addEventListener("change", e => {
+  const t = e.target.closest("[data-svdtr]");
+  if (!t) return;
+  const k = t.dataset.svdtr;
+  S.svd.tr[k] = k === "line" ? t.checked : t.value;
+  if (k === "qty") Object.values(S.svd.tfigs).forEach(f => { f.yAuto = true; }); // a new quantity needs a fresh y range
+  $("svdTrends").dataset.sig = "";
+  renderSvd();
 });
 $("svdGuideBtn").addEventListener("click", () => {
   uiPref("svdguide", $("svdGuide").hidden ? "1" : "0");
@@ -3121,7 +3324,7 @@ const PROJ_APP = "peak-integrator", PROJ_V = 1;
 function snapshotProject() {
   return { app: PROJ_APP, v: PROJ_V, savedAt: new Date().toISOString(),
     view: S.view, activeId: S.activeId, axis: S.axis, sel: [...S.sel], lineKeys: [...S.lineKeys], figs: S.figs, trendFig: S.trendFig, layout: S.cmpLayout, gref: S.gref,
-    diffs: S.diffs, dfigs: S.dfigs, diffLayout: S.diffLayout, phases: S.phases, showPhase: S.showPhase, svd: S.svd,
+    diffs: S.diffs, dfigs: S.dfigs, diffLayout: S.diffLayout, phases: S.phases, showPhase: S.showPhase, svd: S.svd, sfigs: S.sfigs,
     ui: { gtol: $("gtol").value, ctol: $("ctol").value, bRefTol: $("bRefTol").value, qty: $("qty").value, showErr: $("showErr").checked },
     specs: S.specs.map(sp => ({ id: sp.id, name: sp.name, kind: sp.kind, meta: sp.meta, colNames: sp.colNames,
       cols: sp.cols.map(c => Array.from(c, v => (Number.isFinite(v) ? v : null))), ycol: sp.ycol, pt: sp.pt, st: sp.st,
@@ -3164,6 +3367,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     if (!REF_STYLES.some(([v]) => v === f.refStyle)) f.refStyle = "all";
     if (!MODE_OPTS.some(([v]) => v === f.mode)) f.mode = "raw";
     if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
+    if (!LEGEND_BY.some(([v]) => v === f.legendBy)) f.legendBy = "cond";
     if (f.expMode !== "relayout") f.expMode = "scale";
     ["xTickMode", "yTickMode"].forEach(k => { if (f[k] !== "round") f[k] = "start"; });
     if (!X_DIRS.some(([v]) => v === f.xDir)) f.xDir = "auto";
@@ -3173,6 +3377,11 @@ async function restoreProject(P, say, { refit = true } = {}) {
   S.figs = figs.map((o, i) => ({ ...revive(o, i, figDefaults), samples: Array.isArray(o.samples) ? o.samples : null }));
   S.nextFigId = maxOf(S.figs, f => f.id) + 1;
   $("figList").dataset.sig = "";
+  // spectrum figures with phase marks at the end of the SVD page
+  const sfs = Array.isArray(P.sfigs) && P.sfigs.length ? P.sfigs : [{ id: 1 }];
+  S.sfigs = sfs.map((o, i) => ({ ...revive(o, i, figDefaults), samples: Array.isArray(o.samples) ? o.samples : null }));
+  S.nextSfigId = maxOf(S.sfigs, f => f.id) + 1;
+  $("sfList").dataset.sig = "";
   // difference spectra and their graphs
   S.diffs = (Array.isArray(P.diffs) ? P.diffs : []).filter(d => d && Number.isFinite(+d.id))
     .map(d => ({ id: +d.id, a: +d.a, b: +d.b, k: Number.isFinite(+d.k) && d.k !== null && d.k !== "" ? +d.k : 1, name: typeof d.name === "string" ? d.name : "",
@@ -3190,16 +3399,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
   ["gtol", "ctol", "bRefTol"].forEach(id => { if (ui[id] != null) $(id).value = ui[id]; });
   if (["0.15", "0.2", "8"].includes(String(ui.gtol))) $("gtol").value = 0.5; // earlier default tolerances become the current default
   if (ui.qty) $("qty").value = ui.qty;
-  const tf = P.trendFig || {};
-  S.trendFig = { ...trendDefaults(), ...tf, names: tf.names || {} };
-  FIG_NUM.forEach(k => { S.trendFig[k] = numOr(tf[k]); });
-  ["xAuto", "yAuto", "grid", "legend"].forEach(k => { S.trendFig[k] = tf[k] !== false; });
-  FIG_SIZE.forEach(k => { S.trendFig[k] = numOr(tf[k]); });
-  S.trendFig.fontSize = fontOf(S.trendFig);
-  S.trendFig.order = Array.isArray(tf.order) ? tf.order.map(String) : [];
-  if (!LEGEND_POS.some(([v]) => v === S.trendFig.legendPos)) S.trendFig.legendPos = "right";
-  if (S.trendFig.expMode !== "relayout") S.trendFig.expMode = "scale";
-  ["xTickMode", "yTickMode"].forEach(k => { if (S.trendFig[k] !== "round") S.trendFig[k] = "start"; });
+  S.trendFig = reviveTrend(P.trendFig);
   $("trendSet").dataset.sig = "";
   const g = P.gref || {};
   S.gref = { on: !!g.on, mode: ["maxArea", "maxHeight"].includes(g.mode) ? g.mode : "pos", pos: numOr(g.pos), tol: Number.isFinite(+g.tol) && +g.tol > 0 ? +g.tol : 0.3, name: g.name || "", add: g.add !== false };
@@ -3217,8 +3417,10 @@ async function restoreProject(P, say, { refit = true } = {}) {
   const sv = P.svd || {};
   S.svd = { ...svdDefaults(), samples: Array.isArray(sv.samples) ? ids(sv.samples) : null, mode: MODE_OPTS.some(([v]) => v === sv.mode) ? sv.mode : "raw",
     xMin: numOr(sv.xMin), xMax: numOr(sv.xMax), center: !!sv.center, k: numOr(sv.k),
-    names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [] };
-  $("svdSet").dataset.sig = ""; $("svdComps").dataset.sig = "";
+    names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [],
+    tr: { by: sv.tr?.by === "phase" ? "phase" : "comp", qty: SVD_TQ.some(([v]) => v === sv.tr?.qty) ? sv.tr.qty : "area", line: sv.tr?.line !== false },
+    tfigs: Object.fromEntries(Object.entries(sv.tfigs && typeof sv.tfigs === "object" ? sv.tfigs : {}).filter(([k]) => /^[cp]\d+$/.test(k)).map(([k, o]) => [k, { ...reviveTrend(o), key: k }])) };
+  $("svdSet").dataset.sig = ""; $("svdComps").dataset.sig = ""; $("svdTrends").dataset.sig = "";
   S.view = ["cmp", "diff", "svd"].includes(P.view) ? P.view : "spec";
   render();
   // fits whose saved result could not be used: re-run them from the saved peak parameters (they start at the optimum, so this is quick)
@@ -3464,7 +3666,7 @@ const MENU_CMDS = {
   "xlsx-diff": () => exportExcel("diff", $("xlsxBtn")), "xlsx-svd": () => exportExcel("svd", $("xlsxBtn")),
   "rep-one": () => openReport([activeSpec()]), "rep-all": () => openReport(sortedSpecs()),
   "view-spec": () => setView("spec"), "view-cmp": () => setView("cmp"), "view-diff": () => setView("diff"), "view-svd": () => setView("svd"),
-  guide: openGuide, svdguide: () => { uiPref("svdguide", "1"); setView("svd"); requestAnimationFrame(() => $("svdGuide").scrollIntoView({ block: "start", behavior: "smooth" })); },
+  cond: () => openCond(), guide: openGuide, svdguide: () => { uiPref("svdguide", "1"); setView("svd"); requestAnimationFrame(() => $("svdGuide").scrollIntoView({ block: "start", behavior: "smooth" })); },
   "tip-5000": () => setTipDelay(5000), "tip-1500": () => setTipDelay(1500), "tip-500": () => setTipDelay(500), "tip-0": () => setTipDelay(0),
 };
 function menuEnabled(cmd) {
@@ -3474,6 +3676,7 @@ function menuEnabled(cmd) {
   if (cmd === "xlsx-diff") return S.diffs.length > 0;
   if (cmd === "xlsx-svd") return S.specs.length >= 2;
   if (cmd === "svdguide") return S.specs.length >= 2;
+  if (cmd === "cond") return S.specs.length > 0;
   if (cmd.startsWith("xlsx") || cmd.startsWith("rep") || cmd.startsWith("view")) return has;
   return true;
 }
@@ -3488,6 +3691,92 @@ const closeGuide = () => { $("guideDlg").hidden = true; };
 $("guideClose").addEventListener("click", closeGuide);
 $("guideDlg").addEventListener("click", e => { if (e.target === $("guideDlg")) closeGuide(); });
 $("guideDlg").addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); closeGuide(); } });
+
+/* ---------- data conditions: what was varied in the measurements and each file's value ---------- */
+// One table for the whole set: it writes the same axis (S.axis: name, unit, kind, values) and per-file assignment (sp.pt) the
+// comparison page uses, so every graph — trends, legends ("24 h"), the SVD scores and peak graphs, the file order — follows it.
+const condMsg = (t, warn) => { $("condMsg").textContent = t; $("condMsg").classList.toggle("warn", !!warn); };
+function openCond() {
+  if (!S.specs.length) { toastSay("先にデータファイルを追加してください。"); return; }
+  const A = S.axis;
+  $("condName").value = A?.name || ""; $("condUnit").value = A?.unit || ""; $("condKind").value = A?.kind || "num";
+  $("condRows").innerHTML = sortedSpecs().map(sp => `<tr><td class="l">${esc(sp.name)}</td>
+    <td class="l"><input type="text" data-condv="${sp.id}" value="${esc(ptText(sp))}" autocomplete="off" aria-label="${esc(sp.name)} の値"></td>
+    <td class="l condprev" data-condprev="${sp.id}"></td></tr>`).join("");
+  condMsg(""); condPreview();
+  $("condRemove").hidden = !A;
+  $("condDlg").hidden = false;
+  (A ? $("condRows").querySelector("input") : $("condName")).focus();
+}
+function condPreview() {
+  const unit = $("condUnit").value.trim(), num = $("condKind").value === "num";
+  $("condRows").querySelectorAll("[data-condv]").forEach(inp => {
+    const v = inp.value.trim(), cell = $("condRows").querySelector(`[data-condprev="${inp.dataset.condv}"]`), bad = !!v && num && !isNum(v);
+    inp.placeholder = num ? "例: 24" : "例: A";
+    inp.classList.toggle("bad", bad);
+    cell.textContent = !v ? "未設定 (ファイル名で表示)" : bad ? "数値として読めません" : `${num ? String(+v) : v}${unit ? " " + unit : ""}`;
+    cell.classList.toggle("warn", bad); cell.classList.toggle("muted-cell", !v);
+  });
+}
+const closeCond = () => { $("condDlg").hidden = true; };
+// after the conditions change, every list that names or orders files is rebuilt
+function afterCondChange() {
+  ["figList", "sfList", "dfList", "svdSet", "svdTrends", "trendSet", "diffTable"].forEach(id => { if ($(id)) $(id).dataset.sig = ""; });
+  render();
+  scheduleAutosave();
+}
+function applyCond() {
+  const name = $("condName").value.trim(), unit = $("condUnit").value.trim(), kind = $("condKind").value;
+  const rows = [...$("condRows").querySelectorAll("[data-condv]")].map(i => ({ sp: specById(+i.dataset.condv), v: i.value.trim() })).filter(r => r.sp);
+  const filled = rows.filter(r => r.v);
+  if (!filled.length) { condMsg("少なくとも 1 つのファイルに値を入れてください。条件を使わない場合は「条件を使わない (解除)」を押してください。", true); return; }
+  if (kind === "num") {
+    const bad = filled.filter(r => !isNum(r.v));
+    if (bad.length) { condMsg(`数値として読めない値があります: ${bad.map(r => r.sp.name).join("、")}。文字で区別する場合は「値の種類」を「ラベル」にしてください。`, true); return; }
+  }
+  const key = v => (kind === "num" ? String(+v) : v);
+  const labels = kind === "num" ? [...new Set(filled.map(r => key(r.v)))].sort((a, b) => +a - +b) : [...new Set(filled.map(r => r.v))];
+  const old = S.axis?.points || []; // values that stay keep their ids, so selections on the comparison page stay put
+  const points = labels.map((l, i) => ({ label: l, v: kind === "num" ? +l : i, id: old.find(o => o.label === l)?.id ?? S.nextPtId++ }));
+  S.axis = { name: name || "条件", unit, kind, points };
+  for (const r of rows) r.sp.pt = r.v ? points.find(p => p.label === key(r.v)).id : null;
+  closeCond();
+  afterCondChange();
+  toastSay(`条件「${axisTitle()}」を ${filled.length} / ${rows.length} ファイルに設定しました。全グラフの横軸・凡例・並び順に使われます。`);
+}
+$("condRows").addEventListener("input", condPreview);
+["condUnit", "condKind"].forEach(id => $(id).addEventListener("input", condPreview));
+$("condKind").addEventListener("change", condPreview);
+document.querySelector(".condpresets").addEventListener("click", e => {
+  const b = e.target.closest("[data-preset]"); if (!b) return;
+  const [n, u, k] = b.dataset.preset.split("|");
+  $("condName").value = n; $("condUnit").value = u; $("condKind").value = k; condPreview();
+});
+$("condFromName").addEventListener("click", () => {
+  const num = $("condKind").value === "num";
+  let n = 0;
+  $("condRows").querySelectorAll("[data-condv]").forEach(inp => {
+    if (inp.value.trim()) return;
+    const sp = specById(+inp.dataset.condv), v = num ? valueFromName(sp.name, null) : null;
+    if (v != null) { inp.value = String(v); n++; }
+  });
+  condPreview();
+  condMsg(n ? `${n} ファイルの値をファイル名の数字から入れました。違っていれば直してください。` : num ? "ファイル名から読み取れる数字はありませんでした (空欄のファイルだけが対象です)。" : "ラベルのときはファイル名から読み取れません。値を入力してください。", !n);
+});
+$("condClearVals").addEventListener("click", () => { $("condRows").querySelectorAll("[data-condv]").forEach(i => { i.value = ""; }); condPreview(); });
+$("condRemove").addEventListener("click", () => {
+  if (!window.confirm("データの条件を解除します。推移グラフなどの横軸の割り当ても外れます。よろしいですか？")) return;
+  S.axis = null; S.specs.forEach(sp => { sp.pt = null; });
+  closeCond(); afterCondChange(); toastSay("データの条件を解除しました。");
+});
+$("condApply").addEventListener("click", applyCond);
+$("condCancel").addEventListener("click", closeCond);
+$("condClose").addEventListener("click", closeCond);
+$("condDlg").addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.stopPropagation(); closeCond(); }
+  if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); applyCond(); }
+});
+document.addEventListener("click", e => { if (e.target.closest("[data-opencond]")) openCond(); });
 
 /* ---------- explanation popups: hold the pointer on a button or field and a short explanation appears ---------- */
 // Texts come from (in order) data-tip, the element's id, a matching selector, then its own title / aria-label. Native title tooltips
@@ -3587,6 +3876,16 @@ const TIP_ID = {
   oldDelete: "以前の版の自動保存データをブラウザから消去します。",
   undoBtn: "直前の削除を取り消します。",
   guideClose: "この説明を閉じます。",
+  sfigAdd: "帰属の印を付けたスペクトルの図をもう 1 つ追加します。図ごとに載せるファイルや設定を変えられます。",
+  condName: "各データで変えたものの名前です (例: 反応時間)。グラフの横軸名になります。",
+  condUnit: "値の単位です (例: h)。凡例やグラフに「24 h」のように表示されます。",
+  condKind: "数値ならグラフで実際の間隔どおりに並び、ラベル (文字) なら表の順に等間隔で並びます。",
+  condFromName: "値が空欄のファイルについて、ファイル名に含まれる数字 (例: ZIF_24h → 24) を値として入れます。",
+  condClearVals: "表の値をすべて空欄にします (「この条件を全グラフに使う」を押すまで反映されません)。",
+  condRemove: "データの条件を使わないようにします。推移グラフなどの横軸の割り当ても外れます。",
+  condApply: "この条件と値を、推移グラフ・特異値解析の横軸、スペクトルの凡例、ファイルの並び順、Excel などすべてに使います。",
+  condCancel: "変更せずに閉じます。",
+  condClose: "変更せずに閉じます。",
 };
 const TIP_SEL = [
   [".menubtn", el => ({ "ファイル": "新規・開く・保存などのプロジェクト操作のメニューです。", "書き出し": "Excel やレポートに出力するメニューです。", "表示": "解析・比較・差スペクトル・特異値解析の画面を切り替えます。", "ヘルプ": "使い方の説明と、この説明ポップの設定です。" })[el.textContent.trim()]],
@@ -3603,6 +3902,14 @@ const TIP_SEL = [
   ["[data-cmd=guide]", "このアプリの基本の流れを説明します。"],
   ["[data-cmd=svdguide]", "特異値解析の画面を開き、やり方の説明を表示します。"],
   ["[data-cmd^=tip]", "カーソルを合わせてから、この説明ポップが出るまでの時間を選びます。"],
+  ["[data-opencond]", "各データで何を変えたか (反応時間など) と、各ファイルの値を表で決めます。全グラフの横軸・凡例・並び順に使われます。"],
+  ["[data-cmd=cond]", "各データで何を変えたか (反応時間など) と、各ファイルの値を表で決めます。"],
+  ["[data-preset]", "変えたものの名前・単位・種類を、この例で入れます。"],
+  ["[data-condv]", "このファイルの値です (例: 24)。空欄のファイルは条件なしとしてファイル名で表示されます。"],
+  ["[data-svdtr=by]", "グラフを成分ごとに分けるか、④で帰属した相・化合物ごとに分けるかを選びます。"],
+  ["[data-svdtr=qty]", "縦軸に描く量です。ピークの大きさが違うものを同じグラフで比べるなら「変化率」、位置の変化を見るなら「中心のずれ」が向いています。"],
+  ["[data-svdtr=line]", "同じピークの点を横軸の順に線で結びます。"],
+  ["[data-k=legendBy]", "凡例名を自動で付けるときの表記です。条件の値 (例: 24 h)、ファイル名、またはその両方を選べます。"],
   ["[data-cancel]", "実行中のフィットを止めます。止めたファイルはフィット前の状態に戻ります。(Esc キーでも止められます)"],
   [".tab[data-tab]", el => `「${el.dataset.tipTitle || el.textContent.trim()}」の解析画面に切り替えます。`],
   [".tab.add", "データファイルを追加します。"],

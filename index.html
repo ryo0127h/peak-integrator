@@ -32,6 +32,7 @@
           <button type="button" role="menuitem" data-cmd="saveas">名前を付けて保存…<kbd>Ctrl+Shift+S</kbd></button>
           <hr>
           <button type="button" role="menuitem" data-cmd="add">データファイルを追加… (.ras / .csv / .txt)</button>
+          <button type="button" role="menuitem" data-cmd="cond">データの条件 (横軸と各ファイルの値)…</button>
           <hr>
           <button type="button" role="menuitem" data-cmd="props">プロジェクトの設定 (名前・パスワード)…</button>
         </div>
@@ -92,7 +93,13 @@
   <!-- ===== per-file analysis ===== -->
   <div class="grid" id="viewSpec">
     <aside>
-      <p class="sidehint">上から <b>① → ④</b> の順に進めると、このファイルを解析できます。ボタンや入力欄にカーソルを合わせたままにすると説明が出ます。</p>
+      <p class="sidehint">上から <b>⓪ → ④</b> の順に進めると、このファイルを解析できます。ボタンや入力欄にカーソルを合わせたままにすると説明が出ます。</p>
+      <section class="step" id="condStep">
+        <h2><span class="stepno">0</span>データの条件</h2>
+        <p class="stepdesc">各データで何を変えたか (反応時間など) とその値です。全グラフの横軸・凡例・並び順に使われます。</p>
+        <p class="condnow" id="condNow"></p>
+        <button type="button" id="condOpen" data-opencond>条件を設定する…</button>
+      </section>
       <section class="step">
         <h2><span class="stepno">1</span>解析する範囲</h2>
         <p class="stepdesc">フィットに使う横軸の範囲を決めます。ピークのない端は外すと安定します。</p>
@@ -281,7 +288,8 @@
     <div class="axisbox">
       <form id="axisForm" class="axisform" novalidate>
         <h3>推移グラフの横軸を設定</h3>
-        <p class="hint">先に横軸の名前ととりうる値を決め、そのあと各ファイルに値を割り当てます。割り当ては下の表の「横軸」列か、各ファイルのタブでできます。推移グラフには割り当てたファイルだけが表示されます。</p>
+        <p class="condcta"><button type="button" class="primary-soft" data-opencond>各ファイルの条件を表で入力する…</button><span class="hint">何を変えたか (反応時間など) と各ファイルの値を 1 つの表で決められます。ここで決めた条件は全グラフに使われます。</span></p>
+        <p class="hint">または、先に横軸の名前ととりうる値を決め、そのあと各ファイルに値を割り当てます。割り当ては下の表の「横軸」列か、各ファイルのタブでできます。推移グラフには割り当てたファイルだけが表示されます。</p>
         <div class="axis-grid">
           <label class="f">名前<input id="axName" type="text" placeholder="例: 反応時間" autocomplete="off"></label>
           <label class="f">単位 (任意)<input id="axUnit" type="text" placeholder="例: h" autocomplete="off"></label>
@@ -302,6 +310,7 @@
       <div id="axisSummary" class="axis-sum" hidden>
         <div class="axis-txt"><span class="hint">横軸</span><b id="axisTxt"></b><span class="hint" id="assignCount"></span></div>
         <div class="btns">
+          <button type="button" class="primary-soft" data-opencond>各ファイルの条件を表で編集…</button>
           <button type="button" id="autoAssign">ファイル名から割り当て</button>
           <button type="button" id="axisEdit">横軸を編集</button>
         </div>
@@ -397,7 +406,10 @@
         <li><b>成分の数を決める</b> ― 特異値のグラフで、急に小さくなる手前までが意味のある成分です。アプリの推定 (IND 法) を目安に、「使う成分の数」を決めます。</li>
         <li><b>成分に名前を付ける</b> ― 成分スペクトルの形 (どこにピークがあるか) と、スコアの変化 (時間とともに増えるか減るか) を見て、「product1」「原料」などの名前を付けます。</li>
         <li><b>ピークを帰属する</b> ― 表で、各ピークがどの成分と一緒に増減するかを見ます。同じ成分と強く関係するピークどうしは、同じ相・化合物に由来する可能性があります。チェックで相・化合物を帰属します。</li>
+        <li><b>成分ごとにピークの変化を見る</b> ― 成分 (または相・化合物) ごとのグラフで、そこに属するピークの面積や位置が条件 (例: 反応時間) とともにどう変わるかを確かめます。</li>
+        <li><b>帰属の印を付けたスペクトルで比べる</b> ― 帰属した相・化合物の印を付けたまま、スペクトルを重ねて比べ、図として保存します。</li>
       </ol>
+      <p class="hint">はじめに「データの条件」(各データで何を変えたか) を決めておくと、スコアや⑤のグラフの横軸がその値になります。</p>
       <div class="svdguide-read">
         <div><b>特異値のグラフ</b>大きい順に並んだ「成分の大きさ」。左の数点だけ大きく、あとは低く平らになるのが典型で、平らな部分はノイズです。</div>
         <div><b>成分スペクトル</b>各成分がどの位置にピークを持つか。上向き・下向きの両方が出ることがあり、下向きは「その成分が増えると減るピーク」です。</div>
@@ -408,6 +420,7 @@
 
     <div class="svdstep">
       <h3><span class="stepno">1</span>解析するデータを選ぶ</h3>
+      <p class="condline" id="svdCond"></p>
       <div id="svdSet"></div>
     </div>
 
@@ -435,6 +448,21 @@
       <p class="hint" id="svdPeakHint"></p>
       <div class="phasebox" data-phasebox="svd"></div>
       <div class="tblwrap"><table id="svdPeaks"></table></div>
+    </div>
+
+    <div id="svdGraphs">
+      <div class="svdstep">
+        <h3><span class="stepno">5</span>成分ごとに、ピークの変化を見る</h3>
+        <p class="hint">成分 (または帰属した相・化合物) ごとに 1 つのグラフを作り、そこに属するピークの変化を同じグラフに描きます。横軸は「データの条件」で決めた値です。逆に動くピーク (相関が負) は破線で描きます。</p>
+        <div class="svdtrbar" id="svdTrBar"></div>
+        <div id="svdTrends" class="svdtrends"></div>
+      </div>
+      <div class="svdstep">
+        <h3><span class="stepno">6</span>帰属の印を付けたスペクトルで比べる</h3>
+        <p class="hint">④で帰属した相・化合物の印 (点線と記号) を付けたまま、スペクトルを重ねて比べます。設定は「全データ比較解析」のスペクトルの図と同じです。</p>
+        <div id="sfList" class="figlist"></div>
+        <div class="btns"><button id="sfigAdd" type="button">＋ 図を追加</button></div>
+      </div>
     </div>
   </section>
 
@@ -468,12 +496,43 @@
     <div class="dlg-head"><h2 id="guideTitle">基本の使い方</h2><button id="guideClose" type="button">閉じる</button></div>
     <ol class="guide-steps">
       <li><b>データを読み込む</b><span>「ファイル」→「データファイルを追加」、または画面にファイルをドロップします (.ras / .csv / .txt)。1 ファイルにつき 1 つのタブが開きます。</span></li>
+      <li><b>データの条件を決める</b><span>左の欄の <b>⓪ データの条件</b> (または「ファイル」→「データの条件」) で、各データで何を変えたか (反応時間など) と各ファイルの値を表で入れます。ここで決めた条件が、全グラフの横軸・凡例 (例: 24 h)・並び順に使われます。</span></li>
       <li><b>1 つのファイルを解析する</b><span>左の欄を上から <b>① 範囲 → ② ベースライン → ③ ピーク → ④ フィット</b> の順に進めます。フィット中は残り時間の目安が出て、「キャンセル」か Esc キーで止められます。</span></li>
       <li><b>全ファイルをまとめて処理する</b><span>左下の「一括処理」で「全ファイルを一気にフィット」を押します。Si などの基準ピークを決めておくと、各ファイルの面積をその面積で割った値で比べられます。</span></li>
       <li><b>比べる</b><span>上のタブの右側から開きます。<br>・<b>全データ比較解析</b>: ピーク面積の推移と、スペクトルの重ね描き<br>・<b>差スペクトル</b>: A − α×B − … の引き算 (係数は自動で決めることもできます)<br>・<b>特異値解析</b>: いくつの成分で説明できるかと、ピークの帰属</span></li>
       <li><b>保存・書き出し</b><span>Ctrl+S で作業全体を .pint ファイルとしてパソコンに保存します (ページを再読み込みしても作業は残ります)。「書き出し」から Excel やレポートを作れます。</span></li>
     </ol>
     <p class="dlg-note">ボタンや入力欄にカーソルを合わせたままにすると、何ができるかの説明が出ます。表示までの時間は「ヘルプ」メニューで変えられます。</p>
+  </div>
+</div>
+<div class="dlg-back" id="condDlg" role="dialog" aria-modal="true" aria-labelledby="condTitle" hidden>
+  <div class="dlg">
+    <div class="dlg-head"><h2 id="condTitle">データの条件 (何を変えて測ったか)</h2><button id="condClose" type="button">閉じる</button></div>
+    <p class="dlg-note">各データで変えたもの (反応時間・温度・濃度など) と、その値を決めます。ここで決めた条件は、推移グラフや特異値解析の横軸、スペクトルの凡例 (例: 24 h)、ファイルの並び順、Excel など全体で使われます。</p>
+    <div class="condhead">
+      <label class="f">変えたもの<input id="condName" type="text" placeholder="例: 反応時間" autocomplete="off"></label>
+      <label class="f">単位 (任意)<input id="condUnit" type="text" placeholder="例: h" autocomplete="off"></label>
+      <label class="f">値の種類<select id="condKind">
+        <option value="num">数値 (グラフで実際の間隔どおりに並ぶ)</option>
+        <option value="cat">ラベル (文字。表の順に等間隔で並ぶ)</option>
+      </select></label>
+    </div>
+    <div class="condpresets"><span class="hint">よく使う例:</span>
+      <button type="button" class="chipbtn" data-preset="反応時間|h|num">反応時間 (h)</button>
+      <button type="button" class="chipbtn" data-preset="反応時間|min|num">反応時間 (min)</button>
+      <button type="button" class="chipbtn" data-preset="温度|°C|num">温度 (°C)</button>
+      <button type="button" class="chipbtn" data-preset="濃度|mM|num">濃度 (mM)</button>
+      <button type="button" class="chipbtn" data-preset="当量|eq|num">当量 (eq)</button>
+      <button type="button" class="chipbtn" data-preset="試料||cat">試料名 (ラベル)</button>
+    </div>
+    <div class="tblwrap"><table class="condtbl"><thead><tr><th class="l">ファイル</th><th class="l">値</th><th class="l">グラフでの表示</th></tr></thead><tbody id="condRows"></tbody></table></div>
+    <div class="btns">
+      <button type="button" id="condFromName">ファイル名から読み取る</button>
+      <button type="button" id="condClearVals">値をすべて消す</button>
+      <button type="button" id="condRemove" class="danger">条件を使わない (解除)</button>
+    </div>
+    <p class="status" id="condMsg" role="status"></p>
+    <div class="btns condfoot"><button type="button" id="condCancel">やめる</button><button type="button" id="condApply" class="primary">この条件を全グラフに使う</button></div>
   </div>
 </div>
 <div class="tip" id="tipPop" role="tooltip" hidden></div>

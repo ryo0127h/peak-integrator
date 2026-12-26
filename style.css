@@ -326,6 +326,31 @@ button.primary-soft { border-color: var(--accent); color: var(--accent); font-we
   box-shadow: 0 6px 20px rgb(0 0 0 / .25); pointer-events: none; opacity: 0; transition: opacity .12s; }
 .tip.on { opacity: 1; }
 .tip b { display: block; font-weight: 600; margin-bottom: 2px; }
+/* data conditions: sidebar step 0, the dialog, and where the condition shows elsewhere */
+.condnow { margin: 0; font-size: 13px; padding: 6px 8px; border-radius: 4px; background: var(--bg); line-height: 1.6; }
+.condnow b { font-family: var(--font-num); font-weight: 500; }
+#condStep.attn { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+#condStep.attn #condOpen { border-color: var(--warn); color: var(--warn); font-weight: 600; }
+.tabcond { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--chip); color: var(--accent); font-size: 11px; font-family: var(--font-num); white-space: nowrap; }
+.chipcond { color: var(--accent); font-family: var(--font-num); }
+.condcta { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 4px; }
+.condhead { display: grid; grid-template-columns: 1.3fr 0.7fr 1.6fr; gap: 10px; }
+@media (max-width: 640px) { .condhead { grid-template-columns: minmax(0, 1fr); } }
+.condpresets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chipbtn { padding: 3px 10px; border-radius: 999px; font-size: 12px; }
+.condtbl input { font-family: var(--font-num); max-width: 12em; padding: 4px 8px; }
+.condtbl input.bad { border-color: var(--warn); }
+.condtbl td.condprev { font-family: var(--font-num); font-size: 12px; }
+.condtbl td.condprev.warn { color: var(--warn); }
+.condfoot { justify-content: flex-end; }
+.condline { margin: 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.warnline { color: var(--warn); }
+.svdtrbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; }
+.svdtrbar label.f { min-width: 14em; }
+.svdtr-cond { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.svdtrends { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 14px; }
+@media (max-width: 700px) { .svdtrends { grid-template-columns: minmax(0, 1fr); } }
+.tcount { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .guide-steps { margin: 0; padding-left: 1.5em; display: grid; gap: 12px; }
 .guide-steps li::marker { color: var(--accent); font-weight: 600; }
 .guide-steps li > b { display: block; font-size: 14px; }
