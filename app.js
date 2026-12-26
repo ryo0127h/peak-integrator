@@ -171,6 +171,11 @@ function defaultSt(kind, x) {
   if (kind === "ir") { lo = Math.max(lo, 600); hi = Math.min(hi, 1800); }
   return { xmin: +lo.toPrecision(6), xmax: +hi.toPrecision(6), invert: false, bl: "als", lam: d.lam, p: 0.01, model: "pvoigt", prom: 5, maxw: d.maxw, revx: d.revx };
 }
+function dataRange(sp) {
+  let lo = Infinity, hi = -Infinity, n = 0;
+  for (let i = 0; i < sp.x.length; i++) { const v = sp.x[i]; if (Number.isFinite(v) && Number.isFinite(sp.y[i])) { if (v < lo) lo = v; if (v > hi) hi = v; n++; } }
+  return n ? { lo, hi, n } : null;
+}
 function working(st, sp) {
   const lo = Number.isFinite(st.xmin) ? st.xmin : -Infinity, hi = Number.isFinite(st.xmax) ? st.xmax : Infinity;
   const a = Math.min(lo, hi), b = Math.max(lo, hi), x = [], y = [];
@@ -225,6 +230,8 @@ function detect(x, yc, st) {
 
 /* ---------- Levenberg–Marquardt fit ---------- */
 // init: [{id, h, c, w, eta}]. opts.centerTol limits each center to c0 ± tol (used when a peak set is copied from another file)
+// thrown from inside the fit loop when the user presses キャンセル; callers put back what they changed
+class FitCancelled extends Error { constructor() { super("cancelled"); this.name = "FitCancelled"; } }
 async function fitCore(x, y, init, st, opts = {}) {
   const n = x.length, peaks = init, tol = opts.centerTol > 0 ? opts.centerTol : 0;
   const { pre, guess } = prelim(x, y, st);
@@ -307,6 +314,7 @@ async function fitCore(x, y, init, st, opts = {}) {
       lam *= 4;
     }
     if (it % 2 === 0) { opts.onProgress?.(it, sse, rel); await new Promise(res => setTimeout(res, 0)); }
+    if (opts.cancel?.()) throw new FitCancelled();
     if (!improved || rel < 1e-9) break;
   }
 
@@ -477,7 +485,7 @@ function largestPeak(sp, by) {
   return sp.peaks.filter(p => p.c >= lo && p.c <= hi).reduce((b, p) => (!b || val(p) > val(b) ? p : b), null);
 }
 // tol > 0: peak set copied from another file → re-estimate heights from this file and keep centers within ±tol
-async function fitSpec(sp, { tol = 0, onProgress } = {}) {
+async function fitSpec(sp, { tol = 0, onProgress, cancel = () => S.cancelFit } = {}) {
   const { x, y } = working(sp.st, sp), n = x.length;
   if (n < 5) { sp.fit = null; return null; }
   let init = sp.peaks.filter(p => p.c >= x[0] && p.c <= x[n - 1]);
@@ -487,7 +495,7 @@ async function fitSpec(sp, { tol = 0, onProgress } = {}) {
     const ys = smooth(Float64Array.from(y, (v, i) => v - guess[i])), floor = 1e-3 * (arrMax(ys) - arrMin(ys));
     init = init.map(p => ({ ...p, h: Math.max(ys[Math.min(n - 1, lowerBound(x, p.c))], floor) }));
   }
-  const F = await fitCore(x, y, init, sp.st, { centerTol: tol, onProgress });
+  const F = await fitCore(x, y, init, sp.st, { centerTol: tol, onProgress, cancel });
   for (const p of F.peaks) {
     const pk = sp.peaks.find(q => q.id === p.id);
     Object.assign(pk, { h: p.h, c: p.c, w: p.w, eta: F.model === "pvoigt" ? p.eta : pk.eta });
@@ -597,6 +605,15 @@ function syncDom(sp) {
   const multi = sp.cols.length > 2;
   $("ycolBox").hidden = !multi; $("splitCols").hidden = !multi;
   if (multi) $("ycol").innerHTML = sp.colNames.slice(1).map((nm, j) => `<option value="${j + 1}" ${j + 1 === sp.ycol ? "selected" : ""}>${esc(nm)}</option>`).join("");
+  // what the data itself covers, next to the range inputs, so the user knows what numbers make sense
+  const r = dataRange(sp), u = UNIT(sp.kind);
+  document.querySelectorAll("[data-unit]").forEach(e => { e.textContent = u ? `(${u})` : ""; });
+  if (r) {
+    const { x: wx } = working(st, sp), fmt = v => +v.toPrecision(6);
+    const full = !(Number.isFinite(st.xmin) && st.xmin > r.lo + 1e-9) && !(Number.isFinite(st.xmax) && st.xmax < r.hi - 1e-9);
+    $("rangeInfo").innerHTML = `データ全体: <b>${fmt(r.lo)} – ${fmt(r.hi)}</b> ${u} (${r.n} 点)<br>解析に使う点: <b>${wx.length}</b> 点${full ? " (全範囲)" : ""}`;
+    $("rangeFull").disabled = full;
+  } else { $("rangeInfo").textContent = ""; $("rangeFull").disabled = true; }
   $("refHint").innerHTML = sp.kind === "xrd"
     ? "Si 内部標準なら、Cu Kα で Si(111) は <code>28.44°</code>、(220) は <code>47.30°</code> 付近です。"
     : "選んだピークの面積を 1 として、全ピークの面積比を表示します。";
@@ -1865,16 +1882,34 @@ function addPeakAt(xv) {
   setStatus(`${sig(pk.c, 5)} にピークを追加しました。`);
   render();
 }
-/* ---------- fit progress (a thin bar under the button) ---------- */
-// the iteration count is unknown up front, so progress follows convergence: the fit stops once the relative
-// improvement per step drops below 1e-9, so -log10(improvement) going from ~1 to 9 maps onto 0–100 %; it never moves backwards
+/* ---------- fit progress (a bar under the button, with the remaining time and a cancel button) ---------- */
+// Remaining time: the fit ends when the per-step improvement drops below 1e-9 (or at 1000 iterations). Over the recent
+// iterations, log10(improvement) falls roughly in a straight line, so its slope says how many iterations are still needed;
+// times the measured seconds per iteration, that is the estimate (null while there is too little to go on).
+// The bar then shows elapsed / (elapsed + remaining), so bar and number agree; it never moves backwards.
 function fitTracker() {
   let best = 0;
-  const t0 = performance.now();
+  const t0 = performance.now(), hist = [];
   return (it, rel) => {
+    const now = performance.now(), secs = (now - t0) / 1000;
+    hist.push({ it, t: now, lr: Math.log10(Math.max(rel, 1e-15)) });
+    if (hist.length > 40) hist.shift();
+    let eta = null, maxLeft = null;
+    if (hist.length >= 6 && secs > 0.4) {
+      const n = hist.length, h0 = hist[0], h1 = hist[n - 1];
+      const tpi = (h1.t - h0.t) / 1000 / Math.max(1, h1.it - h0.it);
+      let sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (const q of hist) { sx += q.it; sy += q.lr; sxx += q.it * q.it; sxy += q.it * q.lr; }
+      const slope = (n * sxy - sx * sy) / Math.max(1e-12, n * sxx - sx * sx), lrNow = sy / n + slope * (h1.it - sx / n);
+      const capLeft = Math.max(0, 1000 - it);
+      const left = slope < -1e-4 ? Math.min(capLeft, Math.max(0, (lrNow + 9) / -slope)) : capLeft;
+      eta = left * tpi;
+      maxLeft = capLeft * tpi; // the fit stops at 1000 iterations at the latest, so this bound always holds
+    }
     const byConv = rel > 0 ? (-Math.log10(Math.max(rel, 1e-12)) - 1) / 8 : 0;
-    best = Math.min(0.99, Math.max(best, byConv, it / 1000));
-    return { frac: best, secs: (performance.now() - t0) / 1000 };
+    const frac = eta == null ? Math.min(0.12, Math.max(byConv, it / 1000) * 0.2) : secs / (secs + eta);
+    best = Math.min(0.99, Math.max(best, frac));
+    return { frac: best, secs, eta, maxLeft };
   };
 }
 function showProg(id, frac, text) {
@@ -1884,20 +1919,68 @@ function showProg(id, frac, text) {
   box.querySelector(".prog-bar span").style.width = `${pct}%`;
   box.querySelector(".prog-bar").setAttribute("aria-valuenow", String(pct));
   box.querySelector(".prog-txt").textContent = text;
+  const cb = box.querySelector("[data-cancel]");
+  if (cb && !S.cancelFit) { cb.disabled = false; cb.textContent = "キャンセル"; }
 }
 const hideProg = id => { $(id).hidden = true; };
+// turns (elapsed, estimated remaining) into the text under the bar; the shown number counts down between updates and
+// follows new estimates smoothly, so it does not jump around
+function etaClock() {
+  const t0 = performance.now();
+  let shown = null, last = 0;
+  const raws = []; // recent raw estimates; their median (not each one) feeds the number, since single estimates are noisy
+  const fmt = v => (v < 10 ? `${Math.round(v)} 秒` : v < 60 ? `${Math.max(5, Math.round(v / 5) * 5)} 秒`
+    : `${Math.floor(v / 60)} 分${Math.round((v % 60) / 10) * 10 ? ` ${Math.round((v % 60) / 10) * 10} 秒` : ""}`);
+  return (eta, maxLeft = null) => {
+    const now = performance.now(), secs = (now - t0) / 1000;
+    if (eta != null && Number.isFinite(eta)) {
+      // older estimates are aged by the time since they were made, so they stay comparable with fresh ones
+      raws.push({ v: eta, t: now }); if (raws.length > 25) raws.shift();
+    }
+    if (raws.length < 5 || secs < 1.2) return `経過 ${secs.toFixed(1)} 秒 · 残り時間を計算中…`;
+    const aged = raws.map(r => Math.max(0, r.v - (now - r.t) / 1000)).sort((a, b) => a - b), med = aged[aged.length >> 1];
+    if (shown == null) shown = med;
+    else shown = 0.85 * Math.max(0, shown - (now - last) / 1000) + 0.15 * med;
+    last = now;
+    // rounded more coarsely the longer it is, since the estimate is only a guide; the upper bound is added when it says more
+    const rem = shown, remTxt = rem < 2 ? "まもなく終了" : `残り 約 ${fmt(rem)}`;
+    const cap = maxLeft != null && Number.isFinite(maxLeft) && maxLeft > Math.max(rem * 1.5, 3) ? ` (最長 約 ${fmt(maxLeft)})` : "";
+    return `${remTxt} (目安)${cap} · 経過 ${secs.toFixed(1)} 秒`;
+  };
+}
+// a copy of what a fit (or bulk step) may change, so a cancelled fit can be put back exactly
+const snapFitState = sp => ({ peaks: sp.peaks.map(p => ({ ...p, phases: p.phases ? [...p.phases] : p.phases })), fit: sp.fit, st: { ...sp.st }, refId: sp.refId });
+const restoreFitState = (sp, s) => { sp.peaks = s.peaks; sp.fit = s.fit; sp.st = s.st; sp.refId = s.refId; };
+function cancelFit(btn) {
+  if (!S.fitting) return;
+  S.cancelFit = true;
+  document.querySelectorAll("[data-cancel]").forEach(b => { b.disabled = true; b.textContent = "止めています…"; });
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-cancel]"); if (b) cancelFit(b); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.fitting && !document.querySelector('.menubtn[aria-expanded="true"]')) cancelFit(); });
 async function fitActive() {
   const sp = activeSpec();
   if (S.fitting || !sp) return;
   if (!sp.peaks.length) { setStatus("ピークがありません。自動検出するか、グラフをクリックして追加してください。", true); return; }
+  S.cancelFit = false;
   setBusy(true);
   setStatus("");
-  const track = fitTracker();
+  const track = fitTracker(), eta = etaClock(), before = snapFitState(sp);
   showProg("fitProg", 0, "フィットを準備しています…");
-  const F = await fitSpec(sp, { onProgress: (it, sse, rel) => {
-    const p = track(it, rel);
-    showProg("fitProg", p.frac, `フィット中… ${Math.round(p.frac * 100)}% · 反復 ${it + 1} · ${p.secs.toFixed(1)} 秒`);
-  } });
+  let F;
+  try {
+    F = await fitSpec(sp, { onProgress: (it, sse, rel) => {
+      const p = track(it, rel);
+      showProg("fitProg", p.frac, `フィット中 ${Math.round(p.frac * 100)}% · ${eta(p.eta, p.maxLeft)}`);
+    } });
+  } catch (err) {
+    if (!(err instanceof FitCancelled)) throw err;
+    restoreFitState(sp, before);
+    hideProg("fitProg"); setBusy(false); S.cancelFit = false;
+    setStatus("フィットをキャンセルしました。フィット前の状態に戻しています。");
+    render();
+    return;
+  }
   hideProg("fitProg");
   setBusy(false);
   if (!F) setStatus("この範囲にピークがありません。", true);
@@ -1909,12 +1992,15 @@ async function bulk(kind) {
   const src = activeSpec(), tol = parseFloat($("ctol").value) || 0;
   const doSet = $("bSet").checked, doPk = $("bPk").checked, doRef = $("bRef").checked;
   if (kind === "apply" && doPk && !src.peaks.length) { setBulk("このファイルにピークがありません。先にピークを検出してください。", true); return; }
+  S.cancelFit = false;
   setBusy(true);
-  const t0 = performance.now();
-  let done = 0, failed = [];
+  const t0 = performance.now(), eta = etaClock();
+  let done = 0, failed = [], cancelled = false, bestAll = 0;
   const list = kind === "apply" ? [src, ...S.specs.filter(s => s !== src)] : S.specs;
   for (const sp of list) {
+    if (S.cancelFit) { cancelled = true; break; }
     const tag = `${done + 1} / ${list.length}  ${sp.name}`;
+    const before = snapFitState(sp);
     let tolHere = 0;
     if (kind === "apply" && sp !== src) {
       if (doSet) sp.st = { ...src.st };
@@ -1935,20 +2021,41 @@ async function bulk(kind) {
     if (kind === "detect" || !sp.peaks.length) detectSpec(sp); // also attaches the common reference peak, if one is set
     if (kind === "apply" && sp === src && sp.fit) { done++; continue; }
     setBulk("");
-    showProg("bulkProg", done / list.length, `${tag} をフィット中…`);
+    // whole-run estimate: what is left of this file + the files after it at the average time of the finished ones
+    // (before any has finished, this file's own expected total stands in)
+    const after = list.length - done - 1, avgDone = done ? (performance.now() - t0) / 1000 / done : null;
+    const bulkEta = (p = null) => {
+      if (p?.eta == null && avgDone == null) return null;
+      const cur = p?.eta ?? avgDone, per = avgDone ?? (p.secs + p.eta);
+      return cur + after * per;
+    };
+    bestAll = Math.max(bestAll, done / list.length);
+    const allFrac = e => { const secs = (performance.now() - t0) / 1000; if (e != null) bestAll = Math.min(0.99, Math.max(bestAll, secs / (secs + e))); return bestAll; };
+    showProg("bulkProg", allFrac(bulkEta()), `${tag} をフィット中… · ${eta(bulkEta())}`);
     renderTabs();
     const track = fitTracker();
-    const F = await fitSpec(sp, { tol: tolHere, onProgress: (it, sse, rel) => {
-      const p = track(it, rel), all = (done + p.frac) / list.length;
-      showProg("bulkProg", all, `全体 ${Math.round(all * 100)}% · ${tag} (反復 ${it + 1})`);
-    } });
+    let F;
+    try {
+      F = await fitSpec(sp, { tol: tolHere, onProgress: (it, sse, rel) => {
+        const p = track(it, rel), e = bulkEta(p), all = allFrac(e);
+        showProg("bulkProg", all, `全体 ${Math.round(all * 100)}% · ${tag} · ${eta(e)}`);
+      } });
+    } catch (err) {
+      if (!(err instanceof FitCancelled)) throw err;
+      restoreFitState(sp, before); // the file being fitted goes back to how it was; finished files keep their results
+      cancelled = true;
+      break;
+    }
     if (!F) failed.push(sp.name);
     done++;
     renderTabs();
   }
   hideProg("bulkProg");
   setBusy(false);
-  setBulk(`${list.length} ファイルを処理しました (${((performance.now() - t0) / 1000).toFixed(1)} 秒)。` +
+  S.cancelFit = false;
+  const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  if (cancelled) setBulk(`キャンセルしました (${secs} 秒)。終わった ${done} / ${list.length} ファイルの結果は残し、途中だったファイルは元の状態に戻しています。`);
+  else setBulk(`${list.length} ファイルを処理しました (${secs} 秒)。` +
     (failed.length ? ` フィットできなかったファイル: ${failed.join(", ")}` : " 「全データ比較解析」で面積を比べられます。"), failed.length > 0);
   render();
 }
@@ -2393,8 +2500,11 @@ document.addEventListener("click", e => {
 // small matrix M·Mᵀ (Jacobi). The number of large singular values estimates how many independently varying components
 // (phases / compounds) the set holds: Malinowski's indicator function IND and the 99 % cumulative share are given as guides.
 // Component spectra = columns of V (unit length); scores = U·Σ (so M ≈ scores · Vᵀ).
-const svdDefaults = () => ({ samples: null, mode: "raw", xMin: NaN, xMax: NaN, center: false, k: NaN });
+const svdDefaults = () => ({ samples: null, mode: "raw", xMin: NaN, xMax: NaN, center: false, k: NaN, names: [] });
 S.svd = svdDefaults();
+// a component's display name: what the user typed (e.g. "product1"), else "成分 1"
+const compCustom = j => (S.svd.names?.[j] || "").trim();
+const compName = j => compCustom(j) || `成分 ${j + 1}`;
 function jacobiEig(A) { // symmetric n×n → eigenvalues and eigenvectors (columns of vecs)
   const n = A.length, a = A.map(r => Float64Array.from(r)), v = Array.from({ length: n }, (_, i) => { const r = new Float64Array(n); r[i] = 1; return r; });
   let scale = 0;
@@ -2491,7 +2601,7 @@ function renderSvdSet(all) {
   if (box.dataset.sig !== sigKey) {
     box.dataset.sig = sigKey;
     const num = k => (Number.isFinite(cfg[k]) ? cfg[k] : "");
-    box.innerHTML = `<fieldset class="figsamples"><legend>解析するスペクトル</legend>
+    box.innerHTML = `<fieldset class="figsamples"><legend>解析するスペクトル (3 本以上がおすすめ)</legend>
         <label class="c"><input type="checkbox" data-svdall ${cfg.samples === null ? "checked" : ""}>すべてのファイル</label>
         <div class="chips">${all.map(sp => `<label class="chip"><input type="checkbox" data-svdsample="${sp.id}" ${cfg.samples === null || cfg.samples.includes(sp.id) ? "checked" : ""} ${cfg.samples === null ? "disabled" : ""}>
           <span class="sw2" style="background:${colorOfSpec(sp, all)}"></span>${esc(sp.name)}</label>`).join("")}</div></fieldset>
@@ -2499,64 +2609,108 @@ function renderSvdSet(all) {
         <label class="f">縦軸の値<select data-svdk="mode">${MODE_OPTS.map(([v, l]) => `<option value="${v}" ${cfg.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="f">範囲の下限<input type="number" step="any" data-svdk="xMin" value="${num("xMin")}" placeholder="自動"></label>
         <label class="f">範囲の上限<input type="number" step="any" data-svdk="xMax" value="${num("xMax")}" placeholder="自動"></label>
-        <label class="f">表示する成分の数<input type="number" min="1" step="1" data-svdk="k" value="${num("k")}" placeholder="自動"></label>
-        <label class="c"><input type="checkbox" data-svdk="center" ${cfg.center ? "checked" : ""}>平均スペクトルを引いてから解析する</label>
+        <label class="c"><input type="checkbox" data-svdk="center" ${cfg.center ? "checked" : ""}>平均スペクトルを引いてから解析する (試料間の変化を見るときにおすすめ)</label>
       </div>`;
   }
+}
+// step 2: the estimated number of components, large, with the input that sets how many are used
+function renderSvdCard(R) {
+  const card = $("svdKCard");
+  if (!card.querySelector('[data-svdk="k"]')) {
+    card.innerHTML = `<div class="lbl">推定される成分の数</div><div class="big" id="svdKBig"></div><div class="sub" id="svdKSub"></div>
+      <label class="f">使う成分の数<input type="number" min="1" step="1" data-svdk="k" placeholder="自動"></label>
+      <div class="sub">空欄なら推定値を使います。グラフ・表・Excel はこの数の成分で出します。</div>`;
+  }
+  const kq = card.querySelector('[data-svdk="k"]');
+  if (document.activeElement !== kq) kq.value = Number.isFinite(S.svd.k) ? S.svd.k : "";
+  kq.placeholder = `自動 (${R.kInd})`; kq.max = R.r;
+  $("svdKBig").innerHTML = `${R.kInd}<small>成分 (IND 法)</small>`;
+  $("svdKSub").innerHTML = `累積寄与率 99 % で数えると <b>${R.k99}</b> 成分<br>上位 ${R.kInd} 成分で全体の <b>${R.cum[R.kInd - 1].toFixed(2)} %</b> を説明<br>今使っている成分: <b>${R.k}</b>`;
+}
+// step 3: one name box per used component, coloured like its curves
+function renderSvdComps(R) {
+  const box = $("svdComps"), sigKey = `${R.k}`;
+  if (box.dataset.sig !== sigKey) {
+    box.dataset.sig = sigKey;
+    box.innerHTML = `<p class="hint">成分スペクトルとスコアを見て、成分に名前を付けられます (例: product1、原料、ZIF-8)。名前はグラフの凡例・ピークの表・Excel に使われます。空欄なら「成分 1」のように表示します。</p>
+      <div class="svdnames">${Array.from({ length: R.k }, (_, j) => `<label class="svdname"><span class="sw" style="background:${PALETTE[j % PALETTE.length]}"></span>
+        <span class="no">成分 ${j + 1}</span><input type="text" data-svdname="${j}" value="${esc(S.svd.names[j] || "")}" placeholder="成分 ${j + 1}" maxlength="60" autocomplete="off" aria-label="成分 ${j + 1} の名前">
+        <span class="pct" data-svdpct="${j}"></span></label>`).join("")}</div>`;
+  }
+  box.querySelectorAll("[data-svdpct]").forEach(e => { const j = +e.dataset.svdpct; e.textContent = `寄与 ${R.pct[j].toFixed(1)} %`; });
 }
 function renderSvd() {
   const all = sortedSpecs();
   renderSvdSet(all);
   renderPhaseBoxes();
+  const guideOpen = uiPref("svdguide") !== "0";
+  $("svdGuide").hidden = !guideOpen;
+  $("svdGuideBtn").textContent = guideOpen ? "やり方を隠す" : "やり方を見る";
+  $("svdGuideBtn").setAttribute("aria-expanded", String(guideOpen));
   const R = svdModel(), sum = $("svdSum");
-  const kq = $("svdSet").querySelector('[data-svdk="k"]'), lq = $("svdSet").querySelector('[data-svdk="xMin"]'), hq = $("svdSet").querySelector('[data-svdk="xMax"]');
+  const lq = $("svdSet").querySelector('[data-svdk="xMin"]'), hq = $("svdSet").querySelector('[data-svdk="xMax"]');
   const ids = ["svdScree", "svdComp", "svdScore"];
   if (R.err) {
     sum.textContent = R.err + (R.skipped.length ? ` 使えなかったもの: ${R.skipped.join(", ")}` : ""); sum.style.color = "var(--warn)";
+    $("svdKCard").innerHTML = `<div class="lbl">推定される成分の数</div><div class="sub">${esc(R.err)}</div>`;
+    $("svdComps").innerHTML = ""; $("svdComps").dataset.sig = ""; $("svdPeakHint").textContent = "";
     $("svdTbl").innerHTML = ""; $("svdPeaks").innerHTML = ""; ids.forEach(id => Plotly.purge(id));
     return;
   }
   sum.style.color = "";
-  if (kq) kq.placeholder = `自動 (${R.kInd})`;
   if (lq && document.activeElement !== lq) lq.placeholder = `自動 (${sig(R.lo, 5)})`;
   if (hq && document.activeElement !== hq) hq.placeholder = `自動 (${sig(R.hi, 5)})`;
+  renderSvdCard(R);
+  renderSvdComps(R);
   sum.textContent = `${R.m} スペクトル × ${R.n} 点 (${sig(R.lo, 5)}–${sig(R.hi, 5)} ${UNIT(R.curves[0].sp.kind)}、${modeText(S.svd.mode)}${S.svd.center ? "、平均を引いて解析" : ""})。` +
-    `推定される成分の数: IND 法で ${R.kInd}、累積寄与率 99 % で ${R.k99}。表示: ${R.k} 成分。` + (R.skipped.length ? ` 使えなかったもの: ${R.skipped.join(", ")}` : "");
+    (R.m < 3 ? " スペクトルが 2 本だと成分の数は決めにくいので、3 本以上を選ぶのがおすすめです。" : "") +
+    (!S.svd.center && R.k >= 1 ? " 平均を引いていないので、1 つ目の成分はほぼ全スペクトルの平均の形になります。" : "") +
+    (R.skipped.length ? ` 使えなかったもの: ${R.skipped.join(", ")}` : "");
   $("svdTbl").innerHTML = `<thead><tr><th class="l">成分</th><th>特異値</th><th>寄与率 %</th><th>累積 %</th><th>IND</th><th>残差 RMS (この数で再構成)</th></tr></thead><tbody>` +
-    R.sv.map((s, j) => `<tr class="${j < R.k ? "on" : ""}"><td class="l">${j + 1}${j + 1 === R.kInd ? ' <span class="refbadge">IND 最小</span>' : ""}</td><td>${sig(s, 5)}</td><td>${R.pct[j].toFixed(3)}</td><td>${R.cum[j].toFixed(3)}</td><td>${Number.isFinite(R.ind[j]) ? sig(R.ind[j], 3) : "—"}</td><td>${sig(R.rms[j], 3)}</td></tr>`).join("") + "</tbody>";
-  const { layout } = plotBase(), font = { ...layout.font, color: "#000000" };
-  const ax = t => ({ title: { text: t }, color: "#000000", linecolor: "#000000", gridcolor: "#e3e8ec", zerolinecolor: "#b9c2c9", showline: true, mirror: true, ticks: "outside" });
-  const base = { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font, margin: { l: 70, r: 16, t: 16, b: 50 } };
-  const idx = R.sv.map((s, j) => j + 1);
-  Plotly.react("svdScree", [{ x: idx, y: R.sv, mode: "lines+markers", type: "scatter", name: "特異値", line: { color: "#3b82c4", width: 1.5 }, marker: { size: 8, color: idx.map(j => (j <= R.k ? "#3b82c4" : "#b9c2c9")) }, hovertemplate: "成分 %{x}: %{y:.5g}<extra></extra>" }],
-    { ...base, showlegend: false, xaxis: { ...ax("成分"), dtick: 1 }, yaxis: { ...ax("特異値"), type: "log" },
-      shapes: [{ type: "line", xref: "x", yref: "paper", x0: R.k + 0.5, x1: R.k + 0.5, y0: 0, y1: 1, line: { color: "#c4504f", width: 1, dash: "dot" } }] }, PCFG);
+    R.sv.map((s, j) => `<tr class="${j < R.k ? "on" : ""}"><td class="l">${j + 1}${j < R.k && compCustom(j) ? ` (${esc(compName(j))})` : ""}${j + 1 === R.kInd ? ' <span class="refbadge">IND 最小</span>' : ""}</td><td>${sig(s, 5)}</td><td>${R.pct[j].toFixed(3)}</td><td>${R.cum[j].toFixed(3)}</td><td>${Number.isFinite(R.ind[j]) ? sig(R.ind[j], 3) : "—"}</td><td>${sig(R.rms[j], 3)}</td></tr>`).join("") + "</tbody>";
+  const { layout } = plotBase(), font = { ...layout.font, color: "#000000", size: 13 };
+  const ax = t => ({ title: { text: t }, color: "#000000", linecolor: "#000000", gridcolor: "#e3e8ec", zerolinecolor: "#9aa5ad", showline: true, mirror: true, ticks: "outside" });
+  const base = { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font, margin: { l: 74, r: 18, t: 40, b: 56 } };
+  const legendTop = { orientation: "h", x: 0, y: 1.02, xanchor: "left", yanchor: "bottom", bgcolor: "rgba(255,255,255,0)" };
+  const idx = R.sv.map((s, j) => j + 1), used = "#0f6b74", rest = "#b9c2c9";
+  Plotly.react("svdScree", [{ x: idx, y: R.sv, mode: "lines+markers", type: "scatter", name: "特異値", line: { color: "#7d8b95", width: 1.2 },
+    marker: { size: idx.map(j => (j <= R.k ? 12 : 8)), color: idx.map(j => (j <= R.k ? used : rest)), line: { color: "#ffffff", width: 1 } },
+    hovertemplate: "成分 %{x}: %{y:.5g}<extra></extra>" }],
+    { ...base, margin: { ...base.margin, t: 26 }, showlegend: false, xaxis: { ...ax("成分の番号"), dtick: 1 }, yaxis: { ...ax("特異値"), type: "log" },
+      shapes: [{ type: "line", xref: "x", yref: "paper", x0: R.k + 0.5, x1: R.k + 0.5, y0: 0, y1: 1, line: { color: "#c4504f", width: 1.2, dash: "dot" } }],
+      annotations: [{ xref: "x", yref: "paper", x: R.k + 0.5, y: 1, yanchor: "bottom", xanchor: "left", showarrow: false, text: ` ← 使う ${R.k} 成分`, font: { size: 12, color: "#c4504f" } }] }, PCFG);
   const rev = !!R.curves[0].sp.st.revx;
-  Plotly.react("svdComp", R.V.slice(0, R.k).map((v, j) => ({ x: R.xs, y: v, mode: "lines", type: "scatter", name: `成分 ${j + 1}`, line: { width: 1.2, color: PALETTE[j % PALETTE.length] } })),
-    { ...base, xaxis: { ...ax(xlabelOf(R.curves[0].sp.kind)), autorange: rev ? "reversed" : true }, yaxis: ax("成分スペクトル (単位ベクトル)"), legend: { bgcolor: "rgba(255,255,255,0.85)" } }, PCFG);
+  Plotly.react("svdComp", R.V.slice(0, R.k).map((v, j) => ({ x: R.xs, y: v, mode: "lines", type: "scatter", name: compName(j), line: { width: 1.5, color: PALETTE[j % PALETTE.length] },
+    hovertemplate: `${esc(compName(j))}<br>%{x:.4g}: %{y:.4g}<extra></extra>` })),
+    { ...base, legend: legendTop, xaxis: { ...ax(xlabelOf(R.curves[0].sp.kind)), autorange: rev ? "reversed" : true }, yaxis: { ...ax("成分スペクトル"), zeroline: true } }, PCFG);
   const numAxis = S.axis?.kind === "num" && R.curves.every(c => ptOf(c.sp));
   const sx = R.curves.map(c => (numAxis ? +ptOf(c.sp).v : c.sp.name));
-  Plotly.react("svdScore", R.V.slice(0, R.k).map((v, j) => ({ x: sx, y: R.scores.map(s => s[j]), mode: "lines+markers", type: "scatter", name: `成分 ${j + 1}`, line: { width: 1.2, color: PALETTE[j % PALETTE.length] }, marker: { size: 7 } })),
-    { ...base, xaxis: { ...ax(numAxis ? axisTitle() : "スペクトル"), type: numAxis ? "linear" : "category" }, yaxis: ax("スコア (U × 特異値)"), legend: { bgcolor: "rgba(255,255,255,0.85)" } }, PCFG);
-  // peaks against components, with the phase assignment of each matched peak
+  Plotly.react("svdScore", R.V.slice(0, R.k).map((v, j) => ({ x: sx, y: R.scores.map(s => s[j]), mode: "lines+markers", type: "scatter", name: compName(j),
+    line: { width: 1.5, color: PALETTE[j % PALETTE.length] }, marker: { size: 9 }, text: R.curves.map(c => c.sp.name),
+    hovertemplate: `${esc(compName(j))}<br>%{text}: %{y:.4g}<extra></extra>` })),
+    { ...base, legend: legendTop, xaxis: { ...ax(numAxis ? axisTitle() : "スペクトル"), type: numAxis ? "linear" : "category" }, yaxis: { ...ax("スコア (含まれる量の目安)"), zeroline: true } }, PCFG);
+  // step 4: peaks against components, with the phase assignment of each matched peak
   const P = svdPeakRows(R), shade = v => (Number.isFinite(v) ? `background:${v >= 0 ? "rgba(59,130,196," : "rgba(196,80,79,"}${(0.08 + 0.42 * Math.min(1, Math.abs(v))).toFixed(2)})` : "");
+  $("svdPeakHint").innerHTML = !P.rows.length ? "" : P.useCorr
+    ? "数字は「ピーク面積の増減」と「各成分のスコアの増減」の相関 (−1〜1) です。<b style=\"color:#3b82c4\">青</b>は一緒に増える、<b style=\"color:#c4504f\">赤</b>は逆に動く関係で、色が濃いほど関係が強いことを示します。同じ成分と強く関係するピークは同じ相・化合物の可能性があります。チェックはそのピークの全ファイル分に付きます。"
+    : "スペクトルが 2 本なので、数字は成分スペクトルのそのピーク位置での値 (最大を ±1) です。3 本以上選ぶと、面積の増減との相関で見られます。チェックはそのピークの全ファイル分に付きます。";
   if (!P.rows.length) { $("svdPeaks").innerHTML = `<tbody><tr><td class="l muted-cell">ピークの表は、解析するスペクトルをフィットすると表示されます。</td></tr></tbody>`; return; }
-  const comps = R.V.slice(0, R.k).map((v, j) => j + 1);
-  $("svdPeaks").innerHTML = `<thead><tr><th class="l">ピーク</th><th>ファイル数</th>${comps.map(j => `<th>成分 ${j}<br><small>${P.useCorr ? "面積とスコアの相関" : "成分スペクトルの値"}</small></th>`).join("")}<th>関係の強い成分</th><th class="l">帰属 (このピークの全ファイル分)</th></tr></thead><tbody>` +
+  const comps = R.V.slice(0, R.k).map((v, j) => j);
+  $("svdPeaks").innerHTML = `<thead><tr><th class="l">ピーク</th><th>ファイル数</th>${comps.map(j => `<th><span class="sw2" style="background:${PALETTE[j % PALETTE.length]}"></span>${esc(compName(j))}<br><small>${P.useCorr ? "面積とスコアの相関" : "成分スペクトルの値"}</small></th>`).join("")}<th>関係の強い成分</th><th class="l">帰属 (このピークの全ファイル分)</th></tr></thead><tbody>` +
     P.rows.map((row, gi) => {
       const pks = groupPeaks(row.g), vals = P.useCorr ? row.cor : row.load;
       const chips = S.phases.length ? S.phases.map(ph => {
         const n = pks.filter(p => (p.phases || []).includes(ph.id)).length;
-        return `<label class="phchip" title="${esc(ph.name)}"><input type="checkbox" data-grph="${gi}:${ph.id}" ${n && n === pks.length ? "checked" : ""} ${n && n < pks.length ? 'data-mixed="1"' : ""}><span class="phsw" style="color:${ph.color}">${symbolText(ph.symbol)}</span>${esc(ph.name)}</label>`;
+        return `<label class="phchip"><input type="checkbox" data-grph="${gi}:${ph.id}" ${n && n === pks.length ? "checked" : ""} ${n && n < pks.length ? 'data-mixed="1"' : ""}><span class="phsw" style="color:${ph.color}">${symbolText(ph.symbol)}</span>${esc(ph.name)}</label>`;
       }).join("") : '<span class="hint">上で相・化合物を追加してください</span>';
-      return `<tr><td class="l">${esc(groupLabel(row.g))}</td><td>${row.g.map.size}</td>${vals.map(v => `<td style="${shade(v)}">${Number.isFinite(v) ? v.toFixed(3) : "—"}</td>`).join("")}
-        <td>${row.top >= 0 ? `成分 ${row.top + 1}` : "—"}</td><td class="l phcell">${chips}</td></tr>`;
+      return `<tr><td class="l">${esc(groupLabel(row.g))}</td><td>${row.g.map.size}</td>${vals.map((v, j) => `<td style="${shade(v)}${j === row.top ? ";font-weight:600" : ""}">${Number.isFinite(v) ? v.toFixed(3) : "—"}</td>`).join("")}
+        <td>${row.top >= 0 ? esc(compName(row.top)) : "—"}</td><td class="l phcell">${chips}</td></tr>`;
     }).join("") + "</tbody>";
   $("svdPeaks").querySelectorAll("[data-mixed]").forEach(el => { el.indeterminate = true; });
   $("svdPeaks")._rows = P.rows;
   scheduleAutosave();
 }
-$("svdSet").addEventListener("change", e => {
+const onSvdSetting = e => {
   const t = e.target, cfg = S.svd, all = sortedSpecs();
   if (t.hasAttribute("data-svdall")) { cfg.samples = t.checked ? null : all.map(sp => sp.id); $("svdSet").dataset.sig = ""; }
   else if (t.dataset.svdsample) {
@@ -2567,6 +2721,23 @@ $("svdSet").addEventListener("change", e => {
   else if (t.dataset.svdk === "mode") cfg.mode = t.value;
   else if (t.dataset.svdk) { const v = parseFloat(t.value); cfg[t.dataset.svdk] = Number.isFinite(v) ? v : NaN; }
   else return;
+  renderSvd();
+};
+$("svdSet").addEventListener("change", onSvdSetting);
+$("svdKCard").addEventListener("change", onSvdSetting);
+let svdNameTimer = 0;
+$("svdComps").addEventListener("input", e => {
+  const t = e.target.closest("[data-svdname]");
+  if (!t) return;
+  const j = +t.dataset.svdname, names = S.svd.names;
+  while (names.length <= j) names.push("");
+  names[j] = t.value.slice(0, 60);
+  while (names.length && !names[names.length - 1]) names.pop();
+  clearTimeout(svdNameTimer);
+  svdNameTimer = setTimeout(renderSvd, 250); // the name boxes stay in place; plots, tables and the saved project pick the name up
+});
+$("svdGuideBtn").addEventListener("click", () => {
+  uiPref("svdguide", $("svdGuide").hidden ? "1" : "0");
   renderSvd();
 });
 $("svdPeaks").addEventListener("change", e => {
@@ -2875,6 +3046,7 @@ function xlSvdSheet(wb, R) {
   N.add("推定成分数 (IND 法)", R.kInd);
   N.add("推定成分数 (累積 99 %)", R.k99);
   N.add("出力した成分数", R.k);
+  for (let j = 0; j < R.k; j++) if (compCustom(j)) N.add(`成分 ${j + 1} の名前`, compName(j));
   if (R.skipped.length) N.add("使えなかったもの", R.skipped.join(", "));
   N.gap(); N.add("■ 列の内容");
   for (const [k, v] of XL_COLOR_NOTE.slice(0, 2)) N.add(k, v);
@@ -2888,15 +3060,15 @@ function xlSvdSheet(wb, R) {
   let col = W.table(4, [{ h: "成分" }, { h: "特異値", calc: true }, { h: "寄与率 %", calc: true }, { h: "累積 %", calc: true }, { h: "IND", calc: true }, { h: "残差 RMS", calc: true }],
     R.sv.map((s, j) => [j + 1, s, R.pct[j], R.cum[j], Number.isFinite(R.ind[j]) ? R.ind[j] : "", R.rms[j]]));
   const comps = R.V.slice(0, R.k);
-  col = W.table(col, [{ h: `横軸 (${UNIT(R.curves[0].sp.kind) || "x"})` }, ...comps.map((v, j) => ({ h: `成分 ${j + 1}`, calc: true }))],
+  col = W.table(col, [{ h: `横軸 (${UNIT(R.curves[0].sp.kind) || "x"})` }, ...comps.map((v, j) => ({ h: compName(j), calc: true }))],
     Array.from(R.xs, (x, t) => [x, ...comps.map(v => v[t])]));
-  col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...comps.map((v, j) => ({ h: `スコア ${j + 1}`, calc: true }))],
+  col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...comps.map((v, j) => ({ h: `スコア ${compName(j)}`, calc: true }))],
     R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...comps.map((v, j) => R.scores[i][j])]));
   const P = svdPeakRows(R);
-  if (P.rows.length) W.table(col, [{ h: "ピーク" }, { h: "平均中心", calc: true }, { h: "ファイル数" }, ...comps.map((v, j) => ({ h: `成分 ${j + 1} との関係`, calc: true })), { h: "関係の強い成分", calc: true }, { h: "帰属 (相・化合物)" }],
+  if (P.rows.length) W.table(col, [{ h: "ピーク" }, { h: "平均中心", calc: true }, { h: "ファイル数" }, ...comps.map((v, j) => ({ h: `${compName(j)} との関係`, calc: true })), { h: "関係の強い成分", calc: true }, { h: "帰属 (相・化合物)" }],
     P.rows.map(row => {
       const names = [...new Set(groupPeaks(row.g).flatMap(p => (p.phases || []).map(id => phaseById(id)?.name).filter(Boolean)))].join("、");
-      return [groupLabel(row.g), row.g.mean, row.g.map.size, ...(P.useCorr ? row.cor : row.load).map(v => (Number.isFinite(v) ? v : "")), row.top >= 0 ? `成分 ${row.top + 1}` : "", names];
+      return [groupLabel(row.g), row.g.mean, row.g.map.size, ...(P.useCorr ? row.cor : row.load).map(v => (Number.isFinite(v) ? v : "")), row.top >= 0 ? compName(row.top) : "", names];
     }));
   W.finish();
 }
@@ -3044,15 +3216,16 @@ async function restoreProject(P, say, { refit = true } = {}) {
   S.showPhase = P.showPhase !== false;
   const sv = P.svd || {};
   S.svd = { ...svdDefaults(), samples: Array.isArray(sv.samples) ? ids(sv.samples) : null, mode: MODE_OPTS.some(([v]) => v === sv.mode) ? sv.mode : "raw",
-    xMin: numOr(sv.xMin), xMax: numOr(sv.xMax), center: !!sv.center, k: numOr(sv.k) };
-  $("svdSet").dataset.sig = "";
+    xMin: numOr(sv.xMin), xMax: numOr(sv.xMax), center: !!sv.center, k: numOr(sv.k),
+    names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [] };
+  $("svdSet").dataset.sig = ""; $("svdComps").dataset.sig = "";
   S.view = ["cmp", "diff", "svd"].includes(P.view) ? P.view : "spec";
   render();
   // fits whose saved result could not be used: re-run them from the saved peak parameters (they start at the optimum, so this is quick)
   const todo = S.specs.filter(s => s._refit), dropped = todo.length;
   if (todo.length && refit) {
     setBusy(true);
-    for (const [i, sp] of todo.entries()) { say?.(`フィットを再計算しています… ${i + 1} / ${todo.length}  ${sp.name}`); await fitSpec(sp); renderTabs(); }
+    for (const [i, sp] of todo.entries()) { say?.(`フィットを再計算しています… ${i + 1} / ${todo.length}  ${sp.name}`); await fitSpec(sp, { cancel: () => false }); renderTabs(); }
     setBusy(false);
   }
   S.specs.forEach(s => delete s._refit);
@@ -3291,6 +3464,8 @@ const MENU_CMDS = {
   "xlsx-diff": () => exportExcel("diff", $("xlsxBtn")), "xlsx-svd": () => exportExcel("svd", $("xlsxBtn")),
   "rep-one": () => openReport([activeSpec()]), "rep-all": () => openReport(sortedSpecs()),
   "view-spec": () => setView("spec"), "view-cmp": () => setView("cmp"), "view-diff": () => setView("diff"), "view-svd": () => setView("svd"),
+  guide: openGuide, svdguide: () => { uiPref("svdguide", "1"); setView("svd"); requestAnimationFrame(() => $("svdGuide").scrollIntoView({ block: "start", behavior: "smooth" })); },
+  "tip-5000": () => setTipDelay(5000), "tip-1500": () => setTipDelay(1500), "tip-500": () => setTipDelay(500), "tip-0": () => setTipDelay(0),
 };
 function menuEnabled(cmd) {
   const has = S.specs.length > 0;
@@ -3298,9 +3473,232 @@ function menuEnabled(cmd) {
   if (cmd === "xlsx-cmp") return S.specs.some(s => s.fit);
   if (cmd === "xlsx-diff") return S.diffs.length > 0;
   if (cmd === "xlsx-svd") return S.specs.length >= 2;
+  if (cmd === "svdguide") return S.specs.length >= 2;
   if (cmd.startsWith("xlsx") || cmd.startsWith("rep") || cmd.startsWith("view")) return has;
   return true;
 }
+/* ---------- small UI preferences (kept in this browser; not part of a project) ---------- */
+function uiPref(k, v) {
+  try { if (v === undefined) return localStorage.getItem("pi-ui-" + k); localStorage.setItem("pi-ui-" + k, v); } catch { return null; }
+  return v;
+}
+/* ---------- the basic how-to dialog (ヘルプ → 基本の使い方) ---------- */
+function openGuide() { $("guideDlg").hidden = false; $("guideClose").focus(); }
+const closeGuide = () => { $("guideDlg").hidden = true; };
+$("guideClose").addEventListener("click", closeGuide);
+$("guideDlg").addEventListener("click", e => { if (e.target === $("guideDlg")) closeGuide(); });
+$("guideDlg").addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); closeGuide(); } });
+
+/* ---------- explanation popups: hold the pointer on a button or field and a short explanation appears ---------- */
+// Texts come from (in order) data-tip, the element's id, a matching selector, then its own title / aria-label. Native title tooltips
+// are taken over (moved to data-tip-title) so the browser's own small tooltip does not appear on top. Once one popup has been
+// shown, moving straight to a neighbouring control shows its popup at once (like desktop applications).
+const TIP_ID = {
+  xlsxBtn: "全ファイル・比較・差スペクトル・特異値解析を、シートに分けて 1 つの Excel ファイルに出力します。",
+  projSaveTop: "作業全体 (データ・設定・フィット結果・グラフ) を .pint ファイルとしてパソコンに保存します。2 回目からは同じファイルに上書きします。(Ctrl+S)",
+  projBtn: "プロジェクトの保存・開く・名前・パスワードの画面を開きます。",
+  openBtn: "XRD (.ras) や IR (.csv / .txt) のデータファイルを読み込みます。画面へのドロップでも追加できます。",
+  cmpBtn: "全ファイルのピーク面積を表とグラフで比べ、スペクトルを重ねて描く画面を開きます。",
+  diffBtn: "スペクトルどうしを引き算した差スペクトルを作って比べる画面を開きます。",
+  svdBtn: "複数のスペクトルを特異値分解し、いくつの成分 (相・化合物) で説明できるか、各ピークがどの成分と動くかを調べる画面を開きます。",
+  xmin: "フィットに使う横軸の下限です。これより左のデータは使いません。",
+  xmax: "フィットに使う横軸の上限です。これより右のデータは使いません。",
+  rangeFull: "下限・上限を、このデータが持つ全範囲に戻します。",
+  rangeAll: "今の下限・上限を全ファイルに設定し、上で選んだ方法でフィットし直します。",
+  rangeAfter: "全ファイルに範囲を適用したあとの処理です。範囲を狭めたなら「今のピークで再フィット」、広げたなら「検出し直して」が向いています。",
+  ycol: "データに強度の列が複数あるとき、どの列を使うかを選びます。",
+  splitCols: "選んでいない残りの強度の列を、それぞれ別のファイル (タブ) として追加します。",
+  ptSel: "このファイルを、全データ比較の推移グラフで横軸のどの値 (時間・温度など) に置くかを選びます。",
+  invert: "強度の符号を反転します。透過率のようにピークが下向きのデータで使います。",
+  revx: "グラフの横軸を右から左へ大きくなる向きにします (IR の慣例)。計算には影響しません。",
+  blmode: "ピークの下にある背景 (ベースライン) の決め方です。通常は曲線 (ALS) がおすすめです。",
+  lam: "ベースラインの滑らかさです。右へ動かすほど、なめらかでピークに引っぱられにくい線になります。",
+  alsp: "ALS の非対称度です。小さいほどベースラインがデータの下側に沿います。通常は変えなくてかまいません。",
+  detectBtn: "データからピークを自動で見つけます。見つけたピークはグラフに縦線で表示され、右の表に並びます。",
+  clearBtn: "このファイルのピークをすべて消します (直後なら「元に戻す」で戻せます)。",
+  clickAdd: "オンのとき、グラフをクリックした位置にピークを 1 本追加します。",
+  prom: "自動検出で拾うピークの最小の高さ (データの強度幅に対する %) です。下げると小さいピークも拾います。",
+  maxw: "フィットでピークの幅 (FWHM) がこれより広がらないように制限します。空欄なら制限なしです。",
+  refSel: "面積を 1 とする基準のピーク (Si 内部標準など) を選びます。他のピークの面積はこの面積との比でも表示されます。",
+  refName: "基準ピークの名前です。グラフと表に表示されます (例: Si(111))。",
+  refMaxArea: "このファイルで面積が最も大きいピークを基準 (面積 = 1) にします。",
+  refMaxH: "このファイルで高さが最も大きいピークを基準 (面積 = 1) にします。",
+  model: "ピークの形を表す関数です。擬Voigt は Gauss と Lorentz の混ぜ具合 (η) もフィットするので、たいていのデータに合います。",
+  fitBtn: "今のピークを出発点に、ピークの位置・高さ・幅をデータに合わせ、各ピークの面積を求めます。途中でキャンセルできます。",
+  detectAllBtn: "全ファイルで、それぞれピークを検出してフィットし、面積を求めます。途中でキャンセルでき、終わったファイルの結果は残ります。",
+  bSameSet: "オンなら、全ファイルの範囲・ベースライン・関数を今のファイルと同じにしてから処理します。",
+  bRefMode: "全ファイル共通の基準ピークの決め方です。位置で指定するか、各ファイルの最大ピークにします。",
+  bRefPos: "全ファイルで基準にするピークの位置です (例: Si(111) なら 28.44)。",
+  bRefTol: "指定した位置から、この幅の中でいちばん近いピークを基準にします。",
+  bRefName: "共通の基準ピークに付ける名前です。",
+  bRefAdd: "オンなら、指定位置にピークがないファイルには、その位置にピークを追加します。",
+  bRefFromCur: "今のファイルで基準にしているピークの位置と名前を、上の欄に入れます。",
+  bRefApply: "上の設定で、全ファイルに共通の基準ピークを付けます。あとから追加したファイルにも付きます。",
+  bRefClear: "共通の基準をやめ、全ファイルの基準ピークを解除します。",
+  applyAllBtn: "このファイルのピークの組を全ファイルにコピーしてフィットします。下の「中心の許容幅」の範囲でピーク位置が動けます。",
+  fitAllBtn: "全ファイルを、それぞれ今のピークのままフィットし直します。",
+  alignBtn: "ピークの名前と基準を、位置の近いピークどうしで全ファイルにそろえます。フィットはしません。",
+  ctol: "ピークの組を他のファイルにコピーしたとき、各ピークの中心がこの幅まで動けます。",
+  reportAllBtn: "全ファイルの結果をまとめたレポート (表とグラフ) を作ります。Word へのコピーや PDF 保存ができます。",
+  reportOne: "このファイルの結果のレポートを作ります。",
+  reportCmp: "全ファイルの結果をまとめたレポートを作ります。",
+  xlsxOne: "このファイルの解析条件・ピーク表・全データ点 (計算式付き) を Excel に出力します。",
+  xlsxCmp: "全ファイルのピーク面積・面積比の比較表を Excel に出力します。",
+  xlsxDiff: "差スペクトルの式・係数・データを Excel に出力します。",
+  xlsxSvd: "特異値・成分スペクトル・スコア・ピークとの関係を Excel に出力します。",
+  copyTbl: "ピーク表をコピーします。Excel にそのまま貼り付けられます。",
+  copyCurve: "横軸・データ・ベースライン・フィット曲線の列をコピーします。",
+  copyWide: "比較表 (ファイル × ピーク) をコピーします。",
+  copyLong: "1 行に 1 ピークの縦長の形でコピーします。ピボットテーブルに向いています。",
+  axName: "推移グラフの横軸の名前です (例: 反応時間)。",
+  axUnit: "推移グラフの横軸の単位です (例: h)。",
+  axKind: "横軸を数値として扱うか、ラベル (文字) として扱うかを選びます。",
+  autoAssign: "ファイル名に含まれる数字 (例: ZIF_24h → 24) から、横軸の値を自動で割り当てます。",
+  axisEdit: "推移グラフの横軸の名前・単位・種類を変えます。",
+  axCancel: "横軸の編集をやめます。",
+  qty: "表とグラフで比べる量 (面積・面積 %・基準との面積比など) を選びます。",
+  gtol: "ファイル間で同じピークとみなす中心位置の差です。これより近いピークを同じ列にまとめます。",
+  showErr: "フィットの誤差 (±) を表とグラフに表示します。",
+  selAll: "表のすべてのピークを推移グラフに載せます。",
+  selNone: "推移グラフに載せる点の選択をすべて外します。",
+  lineAll: "選んだ列の点を、すべて線で結びます。",
+  lineNone: "点を結ぶ線をすべて外します。",
+  figAdd: "スペクトルの重ね描きの図をもう 1 つ追加します。図ごとに載せるファイルや設定を変えられます。",
+  diffAdd: "差スペクトル (A − α×B − …) を 1 つ追加します。",
+  dfigAdd: "差スペクトルを比べるグラフをもう 1 つ追加します。",
+  svdGuideBtn: "特異値解析の手順とグラフの読み方の説明を、表示・非表示にします。",
+  emptyOpen: "データファイルを読み込みます。",
+  repImg: "レポートにグラフの画像を入れます。",
+  repCopyRich: "レポートを Word に貼り付けられる形でコピーします。",
+  repCopyMd: "レポートを Markdown の文字としてコピーします。",
+  repCopyTsv: "レポートの表を Excel に貼り付けられる形でコピーします。",
+  repSave: "レポートを HTML ファイルとして保存します。",
+  repSaveMd: "レポートを Markdown ファイルとして保存します。",
+  repPdf: "印刷画面を開きます。プリンターで「PDF に保存」を選ぶと PDF になります。",
+  repClose: "レポートを閉じます。",
+  projClose: "この画面を閉じます。",
+  projSave: "同じファイルに上書き保存します。",
+  projSaveAs: "別の名前・場所に .pint ファイルとして保存します。",
+  projOpen: "保存した .pint ファイルを開きます。",
+  projNew: "別のタブで空のプロジェクトを開きます。並行して別の解析ができます。",
+  projName: "プロジェクトの名前です。保存するファイル名にも使われます。",
+  projPassOn: "オンにすると、パスワードなしではこのファイルを開けなくなります (忘れると戻せません)。",
+  oldRestore: "以前の版がブラウザに自動保存した作業を読み込みます。",
+  oldDelete: "以前の版の自動保存データをブラウザから消去します。",
+  undoBtn: "直前の削除を取り消します。",
+  guideClose: "この説明を閉じます。",
+};
+const TIP_SEL = [
+  [".menubtn", el => ({ "ファイル": "新規・開く・保存などのプロジェクト操作のメニューです。", "書き出し": "Excel やレポートに出力するメニューです。", "表示": "解析・比較・差スペクトル・特異値解析の画面を切り替えます。", "ヘルプ": "使い方の説明と、この説明ポップの設定です。" })[el.textContent.trim()]],
+  ["[data-cmd=new]", "今の画面を空にして新しく始めます。保存していない変更があれば先に確認します。"],
+  ["[data-cmd=newwin]", "別のタブで空のプロジェクトを開きます。"],
+  ["[data-cmd=open]", "保存した .pint ファイルを開きます。"],
+  ["[data-cmd=save]", "同じファイルに上書き保存します。初回だけ保存場所を聞きます。"],
+  ["[data-cmd=saveas]", "別の名前・場所に保存します。"],
+  ["[data-cmd=add]", "データファイル (.ras / .csv / .txt) を読み込みます。"],
+  ["[data-cmd=props]", "プロジェクトの名前とパスワード保護を設定します。"],
+  ["[data-cmd^=xlsx]", "選んだ範囲を Excel ファイルに出力します。"],
+  ["[data-cmd^=rep]", "結果をまとめたレポートを作ります。"],
+  ["[data-cmd^=view]", "この画面に切り替えます。"],
+  ["[data-cmd=guide]", "このアプリの基本の流れを説明します。"],
+  ["[data-cmd=svdguide]", "特異値解析の画面を開き、やり方の説明を表示します。"],
+  ["[data-cmd^=tip]", "カーソルを合わせてから、この説明ポップが出るまでの時間を選びます。"],
+  ["[data-cancel]", "実行中のフィットを止めます。止めたファイルはフィット前の状態に戻ります。(Esc キーでも止められます)"],
+  [".tab[data-tab]", el => `「${el.dataset.tipTitle || el.textContent.trim()}」の解析画面に切り替えます。`],
+  [".tab.add", "データファイルを追加します。"],
+  [".tabx", "このファイルを閉じます (直後なら「元に戻す」で戻せます)。"],
+  ["[data-del]", "このピークを削除します。"],
+  ["[data-open]", "このファイルの解析画面を開きます。"],
+  ["[data-rm]", "このファイルを比較の一覧から外します (ファイルは消えません)。"],
+  ["[data-ord=up], [data-sord=up]", "この行を 1 つ上へ動かします。"],
+  ["[data-ord=down], [data-sord=down]", "この行を 1 つ下へ動かします。"],
+  ["[data-ord=reset], [data-sord=reset]", "並び順を最初の順に戻します。"],
+  ["[data-sord=legend]", "曲線を重ねる順を、凡例の並びと同じにします。"],
+  ["[data-sord=cleargaps]", "曲線ごとに入れた間隔をすべて消し、共通の間隔に戻します。"],
+  ["[data-figact=up]", "このグラフを 1 つ前 (上・左) へ動かします。"],
+  ["[data-figact=down]", "このグラフを 1 つ後ろ (下・右) へ動かします。"],
+  ["[data-figact=reset]", "このグラフの設定をすべて初期値に戻します。"],
+  ["[data-figact=dup]", "このグラフを同じ設定でもう 1 つ作ります。"],
+  ["[data-figact=del]", "このグラフを削除します。"],
+  ["[data-dact=addterm]", "引くスペクトル (− β × C など) をもう 1 つ増やします。"],
+  ["[data-dact=rmterm]", "この引く成分を外します。"],
+  ["[data-dact=swap]", "A と 1 つ目の引く成分を入れ替えます。"],
+  ["[data-dact=del]", "この差スペクトルを削除します。"],
+  ["[data-dk=auto]", "指定した範囲で残差が最小になるように、係数 α, β, … を自動で決めます。"],
+  ["[data-dk=ranges]", "係数を決めるのに使う横軸の範囲です。変化しないはずの領域を「17-18.5, 25-27」のように書きます。"],
+  ["[data-dk=offset]", "一定のずれ c も合わせて、A − α×B − … − c の形で決めます。"],
+  [".imgsave", "このグラフを画像 (PNG / SVG / JPEG) で保存します。大きさと解像度は横の設定で変えられます。"],
+  ["[data-phact=add]", "相・化合物 (例: ZIF-8) を登録します。色と記号を決めて、ピークに帰属できます。"],
+  ["[data-phact=del]", "この相・化合物を削除します。ピークの帰属からも外れます。"],
+  ["[data-phact=sync]", "このファイルのピークの帰属を、位置の近い他のファイルのピークにもそろえます。"],
+  ["[data-show]", "比較画面に表示するものを切り替えます。"],
+  ["[data-cols], [data-dcols]", "グラフを縦に並べるか、横に並べるかを切り替えます。"],
+  ["[data-svdname]", "この成分の名前です (例: product1)。グラフの凡例・表・Excel に使われます。"],
+  ["[data-svdk=k]", "グラフと表に使う成分の数です。空欄なら推定値 (IND 法) を使います。"],
+  ["[data-svdk=center]", "全スペクトルの平均を引いてから解析します。試料の間で何が変わったかを見たいときに向いています。"],
+  ["[data-svdk=mode]", "解析に使う強度の値 (生データ・ベースライン除去後・規格化後) を選びます。"],
+  ["[data-svdk=xMin], [data-svdk=xMax]", "解析に使う横軸の範囲です。空欄なら全スペクトルが重なる範囲を使います。"],
+  ["[data-svdall]", "オンなら、全ファイルを解析に使います。外すと 1 つずつ選べます。"],
+  ["[data-grph]", "このピーク (全ファイル分) をこの相・化合物に帰属します。"],
+  ["[data-k=stackMode]", "スペクトルの並べ方です。重ねる・ずらす・重ならないように並べる・間隔を指定する、から選べます。"],
+  ["[data-k=gap]", "スペクトルどうしの間隔 (縦軸の単位) です。入れると「間隔を指定して並べる」になります。"],
+  ["[data-k=xDir]", "横軸の向きです。IR は自動で右から左へ大きくなる向きになります。"],
+  ["[data-k=showPhase]", "相・化合物を帰属したピークの上に、点線と色付きの印を表示します。"],
+  ["[data-k=showOpt]", "差スペクトルの係数を決めるのに使った範囲を、色付きで表示します。"],
+  ["[data-k=legendPos]", "凡例を置く場所を選びます。"],
+  ["[data-k=fontSize]", "グラフの文字の大きさ (px) です。"],
+  ["[data-k=expW], [data-k=expH]", "画像として保存するときの幅・高さ (px) です。片方だけでもかまいません。"],
+  ["[data-k=expMode]", "保存時の大きさの変え方です。「全体を拡大・縮小」なら見た目の比率を保ったまま大きさだけ変わります。"],
+  ["[data-k=refLabel]", "基準ピークの表記です。{pos} と書くと位置の数値が入ります。"],
+  ["[data-k=refStyle]", "基準ピークの描き方 (点線・▼・名前) を選びます。"],
+  ["[data-k=title]", "グラフの名前です。"],
+  ["[data-k=xTitle]", "横軸の名前です。"],
+  ["[data-k=yTitle]", "縦軸の名前です。"],
+  ["[data-k=mode]", "縦軸に使う値 (生データ・ベースライン除去後・規格化後) です。"],
+];
+const TIP = { delay: (() => { const v = +uiPref("tipdelay"); return [0, 500, 1500, 5000].includes(v) && uiPref("tipdelay") !== null ? v : 5000; })(), timer: 0, el: null, warmUntil: 0 };
+function setTipDelay(ms) { TIP.delay = ms; uiPref("tipdelay", String(ms)); hideTip(); toastSay(ms ? `説明ポップは ${ms >= 1000 ? ms / 1000 + " 秒" : "すぐ"}で表示します。` : "説明ポップを出さないようにしました。"); }
+function tipText(el) {
+  if (el.dataset.tip) return el.dataset.tip;
+  if (el.id && TIP_ID[el.id]) return TIP_ID[el.id];
+  for (const [sel, t] of TIP_SEL) if (el.matches(sel)) { const v = typeof t === "function" ? t(el) : t; if (v) return v; }
+  return el.dataset.tipTitle || el.getAttribute("aria-label") || "";
+}
+const tipTarget = node => node?.closest?.("button, select, input:not([type=hidden]), summary, [data-tip]");
+function hideTip() {
+  clearTimeout(TIP.timer);
+  const pop = $("tipPop");
+  if (!pop.hidden) TIP.warmUntil = performance.now() + 800;
+  pop.classList.remove("on"); pop.hidden = true; TIP.el = null;
+}
+function showTip(el) {
+  if (!el.isConnected || el.closest("[hidden]")) return;
+  const text = tipText(el);
+  if (!text) return;
+  const pop = $("tipPop");
+  pop.textContent = text;
+  pop.hidden = false;
+  const r = el.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, vw = innerWidth, vh = innerHeight;
+  let top = r.bottom + 8;
+  if (top + h > vh - 6) top = Math.max(6, r.top - h - 8);
+  const left = Math.min(Math.max(6, r.left + r.width / 2 - w / 2), vw - w - 6);
+  pop.style.top = `${top}px`; pop.style.left = `${left}px`;
+  requestAnimationFrame(() => pop.classList.add("on"));
+}
+document.addEventListener("mouseover", e => {
+  const el = tipTarget(e.target);
+  if (el === TIP.el) return;
+  if (TIP.el) hideTip();
+  if (!el || !TIP.delay || el.closest(".modebar, .js-plotly-plot .main-svg")) return;
+  if (el.hasAttribute("title")) { el.dataset.tipTitle = el.getAttribute("title"); el.removeAttribute("title"); } // our popup replaces the native one
+  TIP.el = el;
+  const wait = performance.now() < TIP.warmUntil ? 150 : TIP.delay;
+  TIP.timer = setTimeout(() => { if (TIP.el === el) showTip(el); }, wait);
+});
+document.addEventListener("mouseout", e => { if (TIP.el && !TIP.el.contains(e.relatedTarget)) hideTip(); });
+["mousedown", "keydown", "wheel"].forEach(ev => document.addEventListener(ev, () => { if (TIP.el) { hideTip(); TIP.warmUntil = 0; } }, { capture: true, passive: true }));
+addEventListener("scroll", () => { if (TIP.el) hideTip(); }, { capture: true, passive: true });
+
 const menus = () => [...$("menubar").querySelectorAll(".menu")];
 function closeMenus(focusBtn) {
   menus().forEach(m => { m.querySelector(".menupop").hidden = true; m.querySelector(".menubtn").setAttribute("aria-expanded", "false"); });
@@ -3311,7 +3709,7 @@ function openMenu(m, focusFirst) {
   const pop = m.querySelector(".menupop");
   pop.querySelectorAll("[data-cmd]").forEach(b => {
     b.disabled = !menuEnabled(b.dataset.cmd);
-    if (b.getAttribute("role") === "menuitemradio") b.setAttribute("aria-checked", String(b.dataset.cmd === `view-${S.view}`));
+    if (b.getAttribute("role") === "menuitemradio") b.setAttribute("aria-checked", String(b.dataset.cmd === `view-${S.view}` || b.dataset.cmd === `tip-${TIP.delay}`));
   });
   pop.hidden = false; m.querySelector(".menubtn").setAttribute("aria-expanded", "true");
   if (focusFirst) pop.querySelector("[data-cmd]:not(:disabled)")?.focus();
@@ -3467,6 +3865,12 @@ $("oldDelete").addEventListener("click", async () => {
 const onSetting = () => { const sp = activeSpec(); readDom(sp); sp.fit = null; renderSpec(); renderTabs(); };
 ["xmin", "xmax", "invert", "blmode", "alsp", "model", "maxw"].forEach(id => $(id).addEventListener("change", onSetting));
 $("lam").addEventListener("input", onSetting);
+$("rangeFull").addEventListener("click", () => {
+  const sp = activeSpec(); if (!sp) return;
+  const r = dataRange(sp); if (!r) return;
+  $("xmin").value = +r.lo.toPrecision(8); $("xmax").value = +r.hi.toPrecision(8);
+  onSetting();
+});
 $("prom").addEventListener("change", () => readDom(activeSpec()));
 $("revx").addEventListener("change", () => { readDom(activeSpec()); renderSpec(); });
 $("ptSel").addEventListener("change", () => { activeSpec().pt = $("ptSel").value ? +$("ptSel").value : null; });

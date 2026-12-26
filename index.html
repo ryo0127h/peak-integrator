@@ -58,6 +58,18 @@
           <button type="button" role="menuitemradio" data-cmd="view-svd">特異値解析</button>
         </div>
       </div>
+      <div class="menu">
+        <button type="button" class="menubtn" aria-haspopup="menu" aria-expanded="false">ヘルプ</button>
+        <div class="menupop" role="menu" aria-label="ヘルプ" hidden>
+          <button type="button" role="menuitem" data-cmd="guide">基本の使い方…</button>
+          <button type="button" role="menuitem" data-cmd="svdguide">特異値解析のやり方</button>
+          <hr>
+          <button type="button" role="menuitemradio" data-cmd="tip-5000">説明ポップ: 5 秒で表示</button>
+          <button type="button" role="menuitemradio" data-cmd="tip-1500">説明ポップ: 1.5 秒で表示</button>
+          <button type="button" role="menuitemradio" data-cmd="tip-500">説明ポップ: すぐ表示</button>
+          <button type="button" role="menuitemradio" data-cmd="tip-0">説明ポップ: 出さない</button>
+        </div>
+      </div>
     </nav>
     </div>
     <div class="count"><span id="projState" class="projstate"></span> <span id="count"></span></div>
@@ -80,75 +92,98 @@
   <!-- ===== per-file analysis ===== -->
   <div class="grid" id="viewSpec">
     <aside>
-      <section>
-        <h2>データ</h2>
+      <p class="sidehint">上から <b>① → ④</b> の順に進めると、このファイルを解析できます。ボタンや入力欄にカーソルを合わせたままにすると説明が出ます。</p>
+      <section class="step">
+        <h2><span class="stepno">1</span>解析する範囲</h2>
+        <p class="stepdesc">フィットに使う横軸の範囲を決めます。ピークのない端は外すと安定します。</p>
+        <p class="rangeinfo" id="rangeInfo"></p>
         <div class="row">
-          <label class="f">下限<input id="xmin" type="number" step="any"></label>
-          <label class="f">上限<input id="xmax" type="number" step="any"></label>
+          <label class="f"><span>下限 <span class="unit" data-unit></span></span><input id="xmin" type="number" step="any"></label>
+          <label class="f"><span>上限 <span class="unit" data-unit></span></span><input id="xmax" type="number" step="any"></label>
         </div>
-        <div class="rangeall">
-          <button id="rangeAll" type="button" title="この下限・上限を全ファイルに適用">全ファイルにこの範囲を適用</button>
-          <label class="f">適用したあと<select id="rangeAfter">
-            <option value="fit">今のピークで再フィット</option>
-            <option value="detect">ピークを検出し直してフィット</option>
-            <option value="none">再フィットしない</option>
-          </select></label>
-          <p class="hint" id="rangeHint">範囲を広げたときは、新しく入った部分のピークを拾うため「検出し直して」を選んでください (付けたピーク名・帰属は消えます)。</p>
-        </div>
-        <label class="f" id="ycolBox">y 列
-          <select id="ycol"></select>
-        </label>
-        <button id="splitCols" type="button">残りの列を別ファイルとして追加</button>
-        <label class="f">推移グラフの横軸の値<select id="ptSel"></select></label>
-        <p class="hint" id="ptHint"></p>
-        <label class="c"><input id="invert" type="checkbox">強度の符号を反転 (透過率など)</label>
-        <label class="c"><input id="revx" type="checkbox">x 軸を反転して表示 (IR)</label>
+        <button id="rangeFull" type="button" class="linkish">データの全範囲に戻す</button>
+        <details class="sub">
+          <summary>全ファイルを同じ範囲にする</summary>
+          <div class="rangeall">
+            <label class="f">適用したあと<select id="rangeAfter">
+              <option value="fit">今のピークで再フィット</option>
+              <option value="detect">ピークを検出し直してフィット</option>
+              <option value="none">再フィットしない</option>
+            </select></label>
+            <button id="rangeAll" type="button">全ファイルにこの範囲を適用</button>
+            <p class="hint" id="rangeHint">範囲を広げたときは、新しく入った部分のピークを拾うため「検出し直して」を選んでください (付けたピーク名・帰属は消えます)。</p>
+          </div>
+        </details>
+        <details class="sub">
+          <summary>データの読み方・表示</summary>
+          <div class="stack">
+            <label class="f" id="ycolBox">使う強度の列<select id="ycol"></select></label>
+            <button id="splitCols" type="button">残りの列を別ファイルとして追加</button>
+            <label class="f">推移グラフでの横軸の値 (時間など)<select id="ptSel"></select></label>
+            <p class="hint" id="ptHint"></p>
+            <label class="c"><input id="invert" type="checkbox">強度の符号を反転 (透過率など下向きのピーク)</label>
+            <label class="c"><input id="revx" type="checkbox">横軸を反転して表示 (IR)</label>
+          </div>
+        </details>
       </section>
-      <section>
-        <h2>ベースライン</h2>
-        <label class="f">方式
+      <section class="step">
+        <h2><span class="stepno">2</span>ベースライン (背景)</h2>
+        <p class="stepdesc">ピークの下にある背景を差し引きます。グラフの灰色の破線がベースラインです。</p>
+        <label class="f">決め方
           <select id="blmode">
-            <option value="als">ALS (曲線、フィット前に差し引き)</option>
+            <option value="als">曲線 (ALS) ― おすすめ</option>
             <option value="linear">直線 (ピークと同時にフィット)</option>
             <option value="none">なし</option>
           </select>
         </label>
         <div id="alsBox" class="stack">
-          <label class="f">滑らかさ λ = <span class="lamv" id="lamv"></span>
+          <label class="f">滑らかさ <span class="lamv" id="lamv"></span>
             <input id="lam" type="range" min="2" max="10" step="0.25">
+            <span class="sliderends"><span>← データに密着</span><span>なめらか →</span></span>
           </label>
-          <label class="f">非対称度 p<input id="alsp" type="number" step="0.001" min="0.0001" max="0.5"></label>
-          <p class="hint">ピークの下でベースラインが盛り上がるなら λ を上げ、立ち上がりに追従しないなら下げます。</p>
+          <p class="hint">破線がピークの下で盛り上がるなら右へ、背景の曲がりに付いてこないなら左へ動かします。</p>
+          <details class="sub">
+            <summary>細かい設定</summary>
+            <label class="f">非対称度 p (通常 0.001〜0.05)<input id="alsp" type="number" step="0.001" min="0.0001" max="0.5"></label>
+          </details>
         </div>
       </section>
-      <section>
-        <h2>ピーク</h2>
-        <label class="f">関数
+      <section class="step">
+        <h2><span class="stepno">3</span>ピークを決める</h2>
+        <p class="stepdesc">「自動検出」で見つけるか、グラフをクリックして追加します。余分なピークは右の表の ✕ で消せます。</p>
+        <div class="btns">
+          <button id="detectBtn" type="button" class="primary-soft">自動検出</button>
+          <button id="clearBtn" type="button">全ピーク削除</button>
+        </div>
+        <label class="c"><input id="clickAdd" type="checkbox" checked>グラフをクリックしてピークを追加する</label>
+        <details class="sub">
+          <summary>検出の設定</summary>
+          <div class="row">
+            <label class="f">検出しきい値 %<input id="prom" type="number" step="0.5" min="0.1"></label>
+            <label class="f">FWHM 上限<input id="maxw" type="number" step="any" min="0" placeholder="なし"></label>
+          </div>
+          <p class="hint">しきい値を下げると小さなピークも拾います。</p>
+        </details>
+        <div class="refbox">
+          <h3 class="subttl">基準ピーク (面積 = 1)</h3>
+          <label class="f refpick">基準にするピーク<select id="refSel"></select></label>
+          <label class="f">名前 (グラフに表示)<input id="refName" type="text" placeholder="例: Si(111)" autocomplete="off"></label>
+          <div class="btns refmax"><button id="refMaxArea" type="button">面積が最大のピークを基準に</button><button id="refMaxH" type="button">高さが最大のピークを基準に</button></div>
+          <p class="hint" id="refHint"></p>
+        </div>
+      </section>
+      <section class="step">
+        <h2><span class="stepno">4</span>フィットする</h2>
+        <p class="stepdesc">ピークの形を合わせて、各ピークの面積を求めます。</p>
+        <label class="f">ピークの形 (関数)
           <select id="model">
-            <option value="pvoigt">擬Voigt (η もフィット)</option>
+            <option value="pvoigt">擬Voigt ― おすすめ (η もフィット)</option>
             <option value="gauss">Gauss</option>
             <option value="lorentz">Lorentz</option>
           </select>
         </label>
-        <div class="row">
-          <label class="f">検出しきい値 %<input id="prom" type="number" step="0.5" min="0.1"></label>
-          <label class="f">FWHM 上限<input id="maxw" type="number" step="any" min="0"></label>
-        </div>
-        <div class="btns">
-          <button id="detectBtn" type="button">自動検出</button>
-          <button id="clearBtn" type="button">全ピーク削除</button>
-        </div>
-        <label class="c"><input id="clickAdd" type="checkbox" checked>グラフをクリックしてピーク追加</label>
-        <div class="refbox">
-          <label class="f refpick">基準ピーク (面積 = 1)<select id="refSel"></select></label>
-          <label class="f">基準ピークの名前 (スペクトル上に表示)<input id="refName" type="text" placeholder="例: Si(111)" autocomplete="off"></label>
-        </div>
-        <div class="btns refmax"><button id="refMaxArea" type="button">面積が最大のピークを基準に</button><button id="refMaxH" type="button">高さが最大のピークを基準に</button></div>
-        <p class="hint" id="refHint"></p>
-      </section>
-      <section>
         <button id="fitBtn" class="primary" type="button">このファイルをフィット</button>
-        <div class="prog" id="fitProg" hidden><div class="prog-bar" role="progressbar" aria-label="フィットの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span class="prog-txt" aria-live="polite"></span></div>
+        <div class="prog" id="fitProg" hidden><div class="prog-bar" role="progressbar" aria-label="フィットの進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span class="prog-txt" aria-live="polite"></span><button type="button" class="progcancel" data-cancel>キャンセル</button></div>
         <p class="status" id="status" role="status"></p>
       </section>
       <section class="bulk">
@@ -158,7 +193,7 @@
           <p class="hint">各ファイルで別々にピークを検出し、別々にフィットして積分値を出します。下で共通の基準ピークを決めていれば、各ファイルでその位置のピークを基準にしてからフィットします。</p>
           <label class="c"><input id="bSameSet" type="checkbox" checked>範囲・ベースライン・関数はこのファイルと同じにする</label>
         </div>
-        <div class="prog" id="bulkProg" hidden><div class="prog-bar" role="progressbar" aria-label="一括処理の進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span class="prog-txt" aria-live="polite"></span></div>
+        <div class="prog" id="bulkProg" hidden><div class="prog-bar" role="progressbar" aria-label="一括処理の進み具合" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span class="prog-txt" aria-live="polite"></span><button type="button" class="progcancel" data-cancel>キャンセル</button></div>
         <p class="status" id="bulkStatus" role="status"></p>
         <div class="bulkref">
           <h3>基準ピーク (全ファイル共通)</h3>
@@ -353,21 +388,54 @@
   <section id="viewSvd" hidden aria-labelledby="svdTitle">
     <div class="tblhead">
       <h2 id="svdTitle">特異値解析 (SVD)</h2>
-      <div class="btns"><button id="xlsxSvd" type="button" data-xlsx="svd">特異値解析を Excel に出力</button></div>
+      <div class="btns"><button id="svdGuideBtn" type="button" aria-expanded="true" aria-controls="svdGuide">やり方を隠す</button><button id="xlsxSvd" type="button" data-xlsx="svd">特異値解析を Excel に出力</button></div>
     </div>
-    <p class="hint">選んだスペクトルを「スペクトル × 測定点」の行列にして特異値分解します。大きな特異値の数が、試料の間で独立に変化する成分 (相・化合物) の数の目安です (IND 法の最小と、累積寄与率 99 % を示します)。成分スペクトルとスコアは数学的な成分で、純物質のスペクトルそのものとは限りません。下のピークの表で、各ピークがどの成分と一緒に変化するかを見て、相・化合物を帰属してください。</p>
-    <div id="svdSet"></div>
-    <p class="cmp-sum" id="svdSum"></p>
-    <div class="tblwrap"><table id="svdTbl"></table></div>
-    <div class="svdgraphs">
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">特異値</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div></div>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">成分スペクトル</span><span class="savebar" data-target="svdComp" data-base="成分スペクトル"></span></div><div id="svdComp" class="cplot"></div></div>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">スコア (各スペクトルでの成分の大きさ)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+    <div class="svdguide" id="svdGuide">
+      <div class="svdguide-head"><b>特異値解析のやり方</b><span>何本かのスペクトルが「いくつの成分 (相・化合物) の混ざり具合で説明できるか」を調べる方法です。</span></div>
+      <ol class="svdguide-steps">
+        <li><b>データを選ぶ</b> ― 比べたいスペクトル (例: 反応時間 0, 1, 3, 6, 24 h) を 3 本以上選びます。試料の間で変化を見たいなら「平均スペクトルを引く」をオンにします。</li>
+        <li><b>成分の数を決める</b> ― 特異値のグラフで、急に小さくなる手前までが意味のある成分です。アプリの推定 (IND 法) を目安に、「使う成分の数」を決めます。</li>
+        <li><b>成分に名前を付ける</b> ― 成分スペクトルの形 (どこにピークがあるか) と、スコアの変化 (時間とともに増えるか減るか) を見て、「product1」「原料」などの名前を付けます。</li>
+        <li><b>ピークを帰属する</b> ― 表で、各ピークがどの成分と一緒に増減するかを見ます。同じ成分と強く関係するピークどうしは、同じ相・化合物に由来する可能性があります。チェックで相・化合物を帰属します。</li>
+      </ol>
+      <div class="svdguide-read">
+        <div><b>特異値のグラフ</b>大きい順に並んだ「成分の大きさ」。左の数点だけ大きく、あとは低く平らになるのが典型で、平らな部分はノイズです。</div>
+        <div><b>成分スペクトル</b>各成分がどの位置にピークを持つか。上向き・下向きの両方が出ることがあり、下向きは「その成分が増えると減るピーク」です。</div>
+        <div><b>スコア</b>各スペクトルにその成分がどれだけ含まれるか。横軸を時間にしておくと、成分の増減がそのまま見えます。</div>
+      </div>
+      <p class="hint">注意: 成分スペクトルは数学的に分けた成分で、純物質のスペクトルそのものとは限りません。帰属は文献値や標準試料と照らして確かめてください。</p>
     </div>
-    <h3>ピークと成分の関係・相の帰属</h3>
-    <p class="hint">各ピーク (全データ比較と同じく中心位置で対応づけた列) について、3 スペクトル以上なら「ピーク面積の変化と各成分のスコアの相関係数」、2 スペクトルなら「成分スペクトルのその位置の値 (最大を ±1)」を示します。同じ成分と強く関係するピークは、同じ相・化合物に由来する可能性があります。生データのままだと成分 1 はほぼ平均のスペクトルになるので、試料間の変化どうしを比べたいときは「平均スペクトルを引いてから解析する」を選ぶか、表示する成分の数を増やしてください。帰属のチェックは、そのピークの全ファイル分に付きます。</p>
-    <div class="phasebox" data-phasebox="svd"></div>
-    <div class="tblwrap"><table id="svdPeaks"></table></div>
+
+    <div class="svdstep">
+      <h3><span class="stepno">1</span>解析するデータを選ぶ</h3>
+      <div id="svdSet"></div>
+    </div>
+
+    <div class="svdstep">
+      <h3><span class="stepno">2</span>成分の数を決める</h3>
+      <div class="svdk">
+        <div class="svdk-card" id="svdKCard"></div>
+        <div class="plotbox svdk-plot"><div class="figbar"><span class="figbar-t">特異値 (大きい順、縦軸は対数)</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div></div>
+      </div>
+      <p class="cmp-sum" id="svdSum"></p>
+      <details class="sub"><summary>数値の表 (特異値・寄与率・IND・残差)</summary><div class="tblwrap"><table id="svdTbl"></table></div></details>
+    </div>
+
+    <div class="svdstep">
+      <h3><span class="stepno">3</span>成分に名前を付けて、形と変化を見る</h3>
+      <div id="svdComps"></div>
+      <div class="svdgraphs">
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">成分スペクトル (どこにピークを持つか)</span><span class="savebar" data-target="svdComp" data-base="成分スペクトル"></span></div><div id="svdComp" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコア (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+      </div>
+    </div>
+
+    <div class="svdstep">
+      <h3><span class="stepno">4</span>ピークを相・化合物に帰属する</h3>
+      <p class="hint" id="svdPeakHint"></p>
+      <div class="phasebox" data-phasebox="svd"></div>
+      <div class="tblwrap"><table id="svdPeaks"></table></div>
+    </div>
   </section>
 
   <section id="viewEmpty" class="empty" hidden>
@@ -395,6 +463,20 @@
   </div>
   <div class="modal-body"><div id="reportView"></div></div>
 </div>
+<div class="dlg-back" id="guideDlg" role="dialog" aria-modal="true" aria-labelledby="guideTitle" hidden>
+  <div class="dlg">
+    <div class="dlg-head"><h2 id="guideTitle">基本の使い方</h2><button id="guideClose" type="button">閉じる</button></div>
+    <ol class="guide-steps">
+      <li><b>データを読み込む</b><span>「ファイル」→「データファイルを追加」、または画面にファイルをドロップします (.ras / .csv / .txt)。1 ファイルにつき 1 つのタブが開きます。</span></li>
+      <li><b>1 つのファイルを解析する</b><span>左の欄を上から <b>① 範囲 → ② ベースライン → ③ ピーク → ④ フィット</b> の順に進めます。フィット中は残り時間の目安が出て、「キャンセル」か Esc キーで止められます。</span></li>
+      <li><b>全ファイルをまとめて処理する</b><span>左下の「一括処理」で「全ファイルを一気にフィット」を押します。Si などの基準ピークを決めておくと、各ファイルの面積をその面積で割った値で比べられます。</span></li>
+      <li><b>比べる</b><span>上のタブの右側から開きます。<br>・<b>全データ比較解析</b>: ピーク面積の推移と、スペクトルの重ね描き<br>・<b>差スペクトル</b>: A − α×B − … の引き算 (係数は自動で決めることもできます)<br>・<b>特異値解析</b>: いくつの成分で説明できるかと、ピークの帰属</span></li>
+      <li><b>保存・書き出し</b><span>Ctrl+S で作業全体を .pint ファイルとしてパソコンに保存します (ページを再読み込みしても作業は残ります)。「書き出し」から Excel やレポートを作れます。</span></li>
+    </ol>
+    <p class="dlg-note">ボタンや入力欄にカーソルを合わせたままにすると、何ができるかの説明が出ます。表示までの時間は「ヘルプ」メニューで変えられます。</p>
+  </div>
+</div>
+<div class="tip" id="tipPop" role="tooltip" hidden></div>
 <div class="dlg-back" id="projDlg" role="dialog" aria-modal="true" aria-labelledby="projTitle" hidden>
   <div class="dlg">
     <div class="dlg-head">
