@@ -3350,7 +3350,8 @@ function renderSvdBulk(P, comps) {
     <span class="svdbulk-n">対象: <b>${n}</b> 本のピーク</span>
     <button type="button" class="primary" data-svdbact="add" ${n ? "" : "disabled"}>帰属を付ける</button>
     <button type="button" data-svdbact="del" ${n ? "" : "disabled"}>この相の帰属を外す</button>
-    <button type="button" data-svdbact="undo" ${SVDB.undo ? "" : "disabled"}>元に戻す</button>`;
+    <button type="button" data-svdbact="undo" ${SVDB.undo ? "" : "disabled"}>元に戻す</button>
+    <button type="button" class="danger" data-svdbact="reset" ${S.specs.some(sp => sp.peaks.some(p => p.phases?.length)) ? "" : "disabled"}>帰属をすべて初期化</button>`;
   svdBulkMark();
 }
 // light up the rows the rule picks, so it is visible before pressing
@@ -3373,9 +3374,29 @@ $("svdBulk").addEventListener("input", e => {
 $("svdBulk").addEventListener("click", e => {
   const b = e.target.closest("[data-svdbact]"); if (!b || b.disabled) return;
   const act = b.dataset.svdbact;
+  if (act === "reset") { // every assignment of every file goes; the list of phases stays. One step back with 元に戻す
+    const snap = [];
+    for (const sp of S.specs) for (const p of sp.peaks) if (p.phases?.length) snap.push([p, p.phases.slice()]);
+    if (!snap.length) return;
+    if (!window.confirm(`全ファイルのピーク ${snap.length} 個の帰属 (相・化合物) をすべて外します。相・化合物の一覧は残ります。\n直後なら「元に戻す」で戻せます。よろしいですか？`)) return;
+    for (const [p] of snap) delete p.phases;
+    SVDB.undo = { snap };
+    renderSvd(); scheduleAutosave();
+    toastSay(`ピーク ${snap.length} 個の帰属をすべて外しました。`); return;
+  }
   if (act === "undo") { // take back only what that step changed (later edits by hand stay)
     const U = SVDB.undo; SVDB.undo = null;
     if (!U) return;
+    if (U.snap) { // after a reset: put each peak's assignment back, keeping anything added since
+      let n = 0, ids = new Set(S.phases.map(x => x.id));
+      for (const [p, ph] of U.snap) {
+        if (!S.specs.some(sp => sp.peaks.includes(p))) continue;
+        const set = new Set([...(p.phases || []), ...ph.filter(id => ids.has(id))]);
+        p.phases = S.phases.map(x => x.id).filter(id => set.has(id)); n++;
+      }
+      renderSvd(); scheduleAutosave();
+      toastSay(n ? `ピーク ${n} 個の帰属を元に戻しました。` : "元に戻せるピークがありません (ピークを検出し直したため)。"); return;
+    }
     let n = 0;
     for (const p of U.peaks) {
       if (!S.specs.some(sp => sp.peaks.includes(p))) continue; // the peak was re-detected since
@@ -4409,8 +4430,9 @@ const TIP_SEL = [
   ["[data-svdb=ph]", "対象のピークに付ける (または外す) 相・化合物です。"],
   ["[data-svdbact=add]", "条件に合うピーク (表で左に青い線が付いた行) すべてに、全ファイル分まとめてこの相・化合物を帰属します。ほかの帰属はそのまま残ります。"],
   ["[data-svdbact=del]", "条件に合うピークすべてから、この相・化合物の帰属だけを外します。"],
-  ["[data-svdbact=undo]", "直前のまとめて帰属 (付ける・外す) を取り消して、その前の状態に戻します。"],
-  ["[data-svdtr=by]","グラフを成分ごとに分けるか、④で帰属した相・化合物ごとに分けるかを選びます。"],
+  ["[data-svdbact=reset]", "全ファイルのすべてのピークから、相・化合物の帰属を外して最初の状態に戻します (相・化合物の一覧は残ります)。直後なら「元に戻す」で戻せます。"],
+  ["[data-svdbact=undo]","直前のまとめて帰属 (付ける・外す) を取り消して、その前の状態に戻します。"],
+  ["[data-svdtr=by]","グラフを純粋成分ごとに分けるか、⑤で帰属した相・化合物ごとに分けるかを選びます。"],
   ["[data-svdtr=qty]", "縦軸に描く量です。ピークの大きさが違うものを同じグラフで比べるなら「変化率」、位置の変化を見るなら「中心のずれ」が向いています。"],
   ["[data-svdtr=line]", "同じピークの点を横軸の順に線で結びます。"],
   ["[data-k=legendBy]", "凡例名を自動で付けるときの表記です。条件の値 (例: 24 h)、ファイル名、またはその両方を選べます。"],
