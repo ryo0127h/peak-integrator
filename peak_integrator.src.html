@@ -432,6 +432,8 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
 .cmp-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1100px) { .cmp-plots { grid-template-columns: minmax(0, 1fr); } }
 .cplot { width: 100%; height: 380px; }
+.svdsub { margin: 22px 0 4px; font-size: 14px; border-top: 1px solid var(--line, #dde3e8); padding-top: 14px; }
+#reconTbl td, #reconTbl th { padding: 3px 10px; }
 .cmp-sum { font-size: 13px; color: var(--muted); margin: 0; }
 
 .drop { position: fixed; inset: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); border: 3px dashed var(--accent);
@@ -934,6 +936,12 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
         <span class="savebar" data-target="phaseConc" data-base="相ごとの含有率"></span></div>
         <div id="phaseConc" class="cplot"></div><p class="hint" id="phaseConcNote"></p><div class="pfset" data-fig="p:phaseConc"></div></div>
       <p class="cmp-sum" id="nmfSum"></p>
+      <h4 class="svdsub">再構成の確認: 純粋成分のスペクトル × 含有率 で各条件の XRD を作り直し、実測と比べる</h4>
+      <p class="hint">各スペクトルを「Σ (成分の含有量 × 成分のスペクトル)」で作り直します。差スペクトル (実測 − 再構成) にピークの形が残っていなければ、その成分の数と形で実測を説明できています。ピークの形が残る場所は、成分が足りないか、前処理 (背景・ずれ) が合っていない場所です。実測は前処理 (背景・ずれ補正・規格化) のあと、ノイズ除去の前の値です。
+        <label class="c"><input type="checkbox" id="reconRaw">元の強度に戻して表示 (規格化で割った値を掛け直す)</label></p>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">実測 (実線) と再構成 (黒の破線)</span><span class="savebar" data-target="nmfRecon" data-base="実測と再構成"></span></div><div id="nmfRecon" class="cplot"></div><div class="pfset" data-fig="p:nmfRecon"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">差スペクトル (実測 − 再構成)。点線がそれぞれの 0</span><span class="savebar" data-target="nmfResid" data-base="実測と再構成の差スペクトル"></span></div><div id="nmfResid" class="cplot"></div><div class="pfset" data-fig="p:nmfResid"></div></div>
+      <div class="tblwrap"><table id="reconTbl"></table></div>
     </div>
 
     <div class="svdstep" id="svdS5">
@@ -3818,7 +3826,7 @@ document.addEventListener("click", e => {
 // and each spectrum's content W, which read as phases / compounds and their amounts. Names typed by the user belong to these.
 // tr: the peak graphs (grouped by component or by assigned phase, which quantity, joined by lines);
 // tfigs: each of those graphs' own settings, keyed "c<component index>" or "p<phase id>" ("p0" = not assigned)
-const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], compPh: [], phArea: true, conc: "frac",
+const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], compPh: [], phArea: true, reconRaw: false, conc: "frac",
   tr: { by: "comp", qty: "area", line: true }, tfigs: {} });
 S.svd = svdDefaults();
 // a (pure, NMF) component's display name: what the user typed (e.g. "product1"), else "成分 1"
@@ -3986,6 +3994,7 @@ function svdModel() {
     if (s > 0) { nf[i] = s; for (let t = 0; t < n; t++) r[t] /= s; } else notes.push(`${curves[i].sp.name} は${cfg.norm === "sum" ? "面積" : "最大値"}が 0 以下のため規格化していません。`);
   });
   // (1d) noise removal, part 1: Savitzky–Golay smoothing of each curve on the common grid
+  const X0 = X.map(r => Float64Array.from(r)); // measured after preprocessing, before noise removal (for the reconstruction check)
   const noise0 = X.reduce((s, r) => s + noiseOf(r), 0) / m, useSG = cfg.dn === "sg" || cfg.dn === "both";
   // how wide the narrowest peaks are on this grid (in points): the automatic window is about 0.7 of that (peaks lose only ~1 % height)
   const dxg = (xs[n - 1] - xs[0]) / Math.max(1, n - 1), fw = curves.flatMap(c => (c.sp.fit?.peaks || c.sp.peaks).map(p => p.w).filter(w => w > 0));
@@ -4018,7 +4027,7 @@ function svdModel() {
     for (let t = 0; t < n; t++) { let s = cfg.center ? mean[t] : 0; for (let j = 0; j < k; j++) s += scores[i][j] * V[j][t]; r[t] = s; }
   }
   const noise1 = X.reduce((s, r) => s + noiseOf(r), 0) / m;
-  return { ...base, noise0, noise1, sgW, sgP, sgAuto, fwhmPts, xs, X, M, mean, nf, lo, hi, maxS, sv, lam, pct, cum, ind, rms, U, V, scores, r, kInd, k99, k, m, n, mEff, few: mEff < 4 };
+  return { ...base, noise0, noise1, sgW, sgP, sgAuto, fwhmPts, xs, X, X0, M, mean, nf, lo, hi, maxS, sv, lam, pct, cum, ind, rms, U, V, scores, r, kInd, k99, k, m, n, mEff, few: mEff < 4 };
 }
 // (3) NMF by HALS (hierarchical alternating least squares) from an NNDSVD start; deterministic, cached on the data and k
 const NMF_CACHE = { key: "", res: null };
@@ -4329,6 +4338,23 @@ function renderNmf(R, N) {
   const mf = Array.from({ length: N.k }, (_, j) => N.frac.reduce((s, r) => s + (Number.isFinite(r[j]) ? r[j] : 0), 0) / N.frac.length);
   box.querySelectorAll("[data-svdpct]").forEach(e => { const j = +e.dataset.svdpct; e.textContent = `平均 ${mf[j].toFixed(1)} %`; });
 }
+// reconstruction check: each spectrum rebuilt from the pure spectra and their contents (X̂ᵢ = Σⱼ Wᵢⱼ Hⱼ), and its difference from the
+// measured spectrum (after preprocessing, before noise removal). raw: multiply back by the normalization factor (original intensity scale).
+function nmfRecon(R, N, raw) {
+  const meas = [], rec = [], res = [], stat = [];
+  for (let i = 0; i < R.m; i++) {
+    const sc = raw ? R.nf[i] || 1 : 1, x0 = R.X0 ? R.X0[i] : R.X[i], a = new Float64Array(R.n), b = new Float64Array(R.n), d = new Float64Array(R.n);
+    let ss = 0, sm = 0, mx = 0, mxd = 0;
+    for (let t = 0; t < R.n; t++) {
+      let s = 0; for (let j = 0; j < N.k; j++) s += N.W[i][j] * N.H[j][t];
+      a[t] = x0[t] * sc; b[t] = s * sc; d[t] = a[t] - b[t];
+      ss += d[t] * d[t]; sm += a[t] * a[t]; mx = Math.max(mx, Math.abs(a[t])); mxd = Math.max(mxd, Math.abs(d[t]));
+    }
+    meas.push(a); rec.push(b); res.push(d);
+    stat.push({ rmsPct: sm > 0 ? 100 * Math.sqrt(ss / sm) : NaN, maxPct: mx > 0 ? 100 * mxd / mx : NaN });
+  }
+  return { meas, rec, res, stat };
+}
 // content of each phase in each spectrum: (1) from NMF, the components given to the same phase added up (components not given a phase
 // stay as they are); (2) from the fits, the areas of the peaks assigned to each phase as a share of all assigned peak areas
 // (a peak with several phases is split equally among them). Both are shares of intensity, not weight %.
@@ -4380,7 +4406,7 @@ function renderSvdCore() {
   const R = svdModel(), sum = $("svdSum");
   renderSvdPre(R);
   const lq = $("svdSet").querySelector('[data-svdk="xMin"]'), hq = $("svdSet").querySelector('[data-svdk="xMax"]');
-  const ids = ["svdPrePlot", "svdScree", "svdComp", "svdScore", "svdMap", "nmfSpec", "nmfConc", "phaseConc"];
+  const ids = ["svdPrePlot", "svdScree", "svdComp", "svdScore", "svdMap", "nmfSpec", "nmfConc", "phaseConc", "nmfRecon", "nmfResid"];
   if (R.err) {
     const msg = R.err + (R.skipped.length ? ` 使えなかったもの: ${R.skipped.join(", ")}` : "");
     sum.textContent = msg; sum.style.color = "var(--warn)"; $("svdPreSum").textContent = msg; $("svdPreSum").style.color = "var(--warn)";
@@ -4470,6 +4496,29 @@ function renderSvdCore() {
     (PC.frac ? (PC.area.length ? "実線は NMF (同じ相の成分の含有率の合計)、破線は各ファイルで帰属したピークの面積の合計を、帰属したピーク全体に対する割合にしたものです (複数の相に帰属したピークは等分)。2 つの方法が近いほど確かな結果です。" : "⑤ でピークを相・化合物に帰属すると、ピーク面積から求めた割合も破線で重ねられます。")
       : "「含有率の表し方」が「強度」のときは、ピーク面積からの割合は描きません。") +
     " どちらも強度の割合で、重量 % とは一致しません。";
+  // reconstruction check: measured vs rebuilt, and their difference
+  const RC = nmfRecon(R, N, S.svd.reconRaw), yU = S.svd.reconRaw ? "強度" : "強度 (前処理後)";
+  $("reconRaw").checked = !!S.svd.reconRaw;
+  const rT = [];
+  R.curves.forEach((c, i) => {
+    rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.meas[i]), customdata: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.4, color: preCol[i] },
+      hovertemplate: `${labels[i]} 実測<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
+    rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i]), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 1.1, color: "#000000", dash: "dash" },
+      hovertemplate: `${labels[i]} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
+  });
+  rT.push({ x: [null], y: [null], mode: "lines", type: "scatter", name: "再構成 (成分スペクトル × 含有率)", line: { width: 1.1, color: "#000000", dash: "dash" }, noRange: true, hoverinfo: "skip" });
+  drawPfig({ id: "nmfRecon", traces: rT, labels: kv(preKeys, R.curves.map(c => specLabel(c.sp, "cond"))), colors: kv(preKeys, preCol),
+    xDef: xlabelOf(kind), yDef: `${yU}、ずらして表示`, kind: "spec", rev, stack: true });
+  const dT = [];
+  R.curves.forEach((c, i) => {
+    dT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.res[i]), customdata: Array.from(RC.res[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.3, color: preCol[i] },
+      hovertemplate: `${labels[i]} 実測 − 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
+    dT.push({ key: preKeys[i], x: [R.xs[0], R.xs[R.n - 1]], y: [0, 0], mode: "lines", type: "scatter", showlegend: false, hoverinfo: "skip", line: { width: 1, color: "#9aa5ad", dash: "dot" } });
+  });
+  drawPfig({ id: "nmfResid", traces: dT, labels: kv(preKeys, R.curves.map(c => specLabel(c.sp, "cond"))), colors: kv(preKeys, preCol),
+    xDef: xlabelOf(kind), yDef: `実測 − 再構成 (${yU})、ずらして表示`, kind: "spec", rev, stack: true });
+  $("reconTbl").innerHTML = `<thead><tr><th class="l">スペクトル</th><th>差の RMS (実測に対する %)</th><th>差の最大 (実測の最大に対する %)</th></tr></thead><tbody>` +
+    R.curves.map((c, i) => `<tr><td class="l">${labels[i]}</td><td>${sig(RC.stat[i].rmsPct, 3)}</td><td>${sig(RC.stat[i].maxPct, 3)}</td></tr>`).join("") + "</tbody>";
   $("nmfSum").innerHTML = `純粋成分 ${N.k} 個で、元のデータを残差 <b>${sig(N.lof, 3)} %</b> で再現しています (${N.iters} 回の反復)。` +
     (N.lof > 5 ? ` <span class="warnline">残差が大きめです。成分を 1 つ増やすか、前処理 (背景・ずれ補正) を見直してください。</span>` : "") +
     (N.negPct > 2 ? ` <span class="warnline">前処理後のデータに負の値が ${sig(N.negPct, 2)} % あります (背景の引きすぎなど)。NMF では 0 として扱っています。</span>` : "") +
@@ -4529,6 +4578,7 @@ $("svdComps").addEventListener("change", e => {
   renderSvd();
 });
 $("phAreaOn").addEventListener("change", e => { S.svd.phArea = e.target.checked; renderSvd(); });
+$("reconRaw").addEventListener("change", e => { S.svd.reconRaw = e.target.checked; renderSvd(); });
 let svdNameTimer = 0;
 $("svdComps").addEventListener("input", e => {
   const t = e.target.closest("[data-svdname]");
@@ -5104,6 +5154,8 @@ function xlSvdSheet(wb, R) {
   N.add("SVD", "M (スペクトル × 測定点) = U・Σ・Vᵀ。スコア = U × 特異値");
   N.add("IND", "Malinowski の指標関数 (平均を引いたときは自由度を 1 減らす)。最小の数が成分数の目安");
   N.add("NMF", "X ≈ W・H (W, H ≥ 0)。H = 純粋成分のスペクトル (最大 = 1)、W = 含有量");
+  N.add("再構成", "W・H (含有量 × 純粋成分のスペクトル) で作り直したスペクトル。前処理後の単位");
+  N.add("実測 − 再構成", "前処理後 (ノイズ除去の前) の実測から再構成を引いた差スペクトル。RMS % は実測の RMS に対する割合");
   N.add("含有率 %", "W × 純粋成分の面積 の、成分間での割合。強度の割合で、重量 % とは一致しない");
   N.add("割合 % (ピーク表)", "そのピーク位置の強度のうち、各純粋成分が占める割合 (平均の含有量で計算)");
   N.add("相関 r と n", "ピーク面積と含有量の相関係数と、使ったスペクトルの数 (ピークのないファイルは除く)");
@@ -5120,6 +5172,10 @@ function xlSvdSheet(wb, R) {
     R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...R.scores[i].slice(0, kS)]));
   col = W.table(col, [{ h: `横軸 (${u})` }, ...Array.from({ length: kS }, (_, j) => ({ h: svdCompName(j), calc: true })), ...Array.from({ length: M.k }, (_, j) => ({ h: `純粋成分 ${compName(j)}`, calc: true }))],
     Array.from(R.xs, (x, t) => [x, ...R.V.slice(0, kS).map(v => v[t]), ...M.H.map(h => h[t])]));
+  { const RC = nmfRecon(R, M, false);
+    col = W.table(col, [{ h: `横軸 (${u})` }, ...R.curves.map(c => ({ h: `再構成 ${c.sp.name}`, calc: true })), ...R.curves.map(c => ({ h: `実測 − 再構成 ${c.sp.name}`, calc: true }))],
+      Array.from(R.xs, (x, t) => [x, ...RC.rec.map(r => r[t]), ...RC.res.map(r => r[t])]));
+    col = W.table(col, [{ h: "スペクトル" }, { h: "差の RMS %", calc: true }, { h: "差の最大 %", calc: true }], R.curves.map((c, i) => [c.sp.name, RC.stat[i].rmsPct, RC.stat[i].maxPct])); }
   col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...Array.from({ length: M.k }, (_, j) => ({ h: `含有率 % ${compName(j)}`, calc: true })), ...Array.from({ length: M.k }, (_, j) => ({ h: `強度 ${compName(j)}`, calc: true }))],
     R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...Array.from(M.frac[i]), ...Array.from(M.I[i])]));
   { // phases: NMF components added up per phase, and the share of assigned peak areas
@@ -5286,7 +5342,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     align: SVD_ALIGN.some(([v]) => v === sv.align) ? sv.align : "none", norm: SVD_NORM.some(([v]) => v === sv.norm) ? sv.norm : "none", conc: sv.conc === "abs" ? "abs" : "frac",
     dn: SVD_DN.some(([v]) => v === sv.dn) ? sv.dn : "none", sgW: sv.sgW != null && Number.isFinite(+sv.sgW) && +sv.sgW >= 3 ? Math.min(201, Math.round(+sv.sgW)) | 1 : NaN, sgP: +sv.sgP === 3 ? 3 : 2,
     names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [],
-    compPh: Array.isArray(sv.compPh) ? sv.compPh.slice(0, 60).map(v => (v === null || v === "" || !Number.isFinite(+v) ? null : +v)) : [], phArea: sv.phArea !== false,
+    compPh: Array.isArray(sv.compPh) ? sv.compPh.slice(0, 60).map(v => (v === null || v === "" || !Number.isFinite(+v) ? null : +v)) : [], phArea: sv.phArea !== false, reconRaw: sv.reconRaw === true,
     tr: { by: sv.tr?.by === "phase" ? "phase" : "comp", qty: SVD_TQ.some(([v]) => v === sv.tr?.qty) ? sv.tr.qty : "area", line: sv.tr?.line !== false },
     tfigs: Object.fromEntries(Object.entries(sv.tfigs && typeof sv.tfigs === "object" ? sv.tfigs : {}).filter(([k]) => /^[cp]\d+$/.test(k)).map(([k, o]) => [k, { ...reviveTrend(o), key: k }])) };
   $("svdSet").dataset.sig = ""; $("svdComps").dataset.sig = ""; $("svdTrends").dataset.sig = "";
@@ -5837,6 +5893,7 @@ const TIP_SEL = [
   ["[data-cols], [data-dcols]", "グラフを縦に並べるか、横に並べるかを切り替えます。"],
   ["[data-svdname]", "この成分の名前です (例: product1)。グラフの凡例・表・Excel に使われます。"],
   ["[data-svdcph]", "この成分がどの相・化合物かを選びます。同じ相を選んだ成分は「相ごとの含有率」のグラフで 1 本に合計されます。"],
+  ["#reconRaw", "縦軸を、規格化する前の強度 (元の測定値の大きさ) に戻して表示します。前処理の背景除去とずれ補正はそのままです。"],
   ["#phAreaOn", "各ファイルで、帰属したピークの面積を相ごとに合計し、その割合を破線で重ねます。NMF とは別の方法なので、照らし合わせに使えます。"],
   ["[data-svdk=k]", "グラフと表に使う成分の数です。空欄なら推定値 (IND 法) を使います。"],
   ["[data-svdk=center]", "全スペクトルの平均を引いてから解析します。試料の間で何が変わったかを見たいときに向いています。"],

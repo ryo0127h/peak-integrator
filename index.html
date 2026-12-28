@@ -463,6 +463,12 @@
         <span class="savebar" data-target="phaseConc" data-base="相ごとの含有率"></span></div>
         <div id="phaseConc" class="cplot"></div><p class="hint" id="phaseConcNote"></p><div class="pfset" data-fig="p:phaseConc"></div></div>
       <p class="cmp-sum" id="nmfSum"></p>
+      <h4 class="svdsub">再構成の確認: 純粋成分のスペクトル × 含有率 で各条件の XRD を作り直し、実測と比べる</h4>
+      <p class="hint">各スペクトルを「Σ (成分の含有量 × 成分のスペクトル)」で作り直します。差スペクトル (実測 − 再構成) にピークの形が残っていなければ、その成分の数と形で実測を説明できています。ピークの形が残る場所は、成分が足りないか、前処理 (背景・ずれ) が合っていない場所です。実測は前処理 (背景・ずれ補正・規格化) のあと、ノイズ除去の前の値です。
+        <label class="c"><input type="checkbox" id="reconRaw">元の強度に戻して表示 (規格化で割った値を掛け直す)</label></p>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">実測 (実線) と再構成 (黒の破線)</span><span class="savebar" data-target="nmfRecon" data-base="実測と再構成"></span></div><div id="nmfRecon" class="cplot"></div><div class="pfset" data-fig="p:nmfRecon"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">差スペクトル (実測 − 再構成)。点線がそれぞれの 0</span><span class="savebar" data-target="nmfResid" data-base="実測と再構成の差スペクトル"></span></div><div id="nmfResid" class="cplot"></div><div class="pfset" data-fig="p:nmfResid"></div></div>
+      <div class="tblwrap"><table id="reconTbl"></table></div>
     </div>
 
     <div class="svdstep" id="svdS5">
