@@ -626,7 +626,105 @@ function presize(el) {
   }
 }
 if (window.Plotly) { const react = Plotly.react.bind(Plotly);
-  Plotly.react = (gd, ...rest) => { const el = typeof gd === "string" ? document.getElementById(gd) : gd; if (el) presize(el); return react(el || gd, ...rest); }; }
+  Plotly.react = (gd, ...rest) => { const el = typeof gd === "string" ? document.getElementById(gd) : gd; if (el) presize(el); const r = react(el || gd, ...rest); if (el) { fmtHook(el); Promise.resolve(r).then(() => fmtHook(el), () => {}); } return r; }; }
+/* ---------- the format panel (Excel-like): the settings of the graph you touched, on the right ---------- */
+// FMT.id: the data-fig id of the graph shown ("3", "s1", "d1", "trend", "t:p1", "p:nmfRecon" …)
+const FMT = { id: null, curve: null, scroll: 0 };
+const fmtOn = () => document.body.classList.contains("fmt-on");
+// the data-fig id that holds a plot's settings
+const fmtIdOfPlot = el => { const c = el.closest("[data-fig]"); if (c) return c.dataset.fig; return document.querySelector(`[data-fig="p:${CSS.escape(el.id)}"]`) ? `p:${el.id}` : null; };
+const fmtBox = id => (id ? document.querySelector(`[data-fig="${CSS.escape(id)}"]`) : null);
+const fmtSetOf = id => fmtBox(id)?.querySelector("details.ovset") || null;
+const fmtPlotOf = id => { const b = fmtBox(id); if (!b) return null; return id.startsWith("p:") ? document.getElementById(id.slice(2)) : b.querySelector(".js-plotly-plot"); };
+const shownIn = el => !!el && !el.closest("[hidden]") && getComputedStyle(el.closest("section, .grid, main") || el).display !== "none";
+function fmtName(id) {
+  const b = fmtBox(id); if (!b) return "";
+  if (id.startsWith("p:")) return b.closest(".plotbox")?.querySelector(".figbar-t")?.textContent.trim() || "グラフ";
+  const t = b.querySelector('.fighead [data-k="title"], [data-k="title"]');
+  return (t && (t.value || t.placeholder)) || b.querySelector("h3, h4, .figbar-t")?.textContent.trim() || "グラフ";
+}
+// the first graph with settings on the page now shown
+function fmtFirstShown() {
+  for (const d of document.querySelectorAll("details.ovset")) { const box = d.closest("[data-fig]"); if (box && shownIn(box) && !box.closest("details:not([open])")) return box.dataset.fig; }
+  return null;
+}
+function fmtSync() {
+  const on = fmtOn();
+  let id = FMT.id;
+  if (on && (!id || !shownIn(fmtBox(id)))) id = FMT.id = fmtFirstShown();
+  const set = on ? fmtSetOf(id) : null;
+  document.querySelectorAll("details.ovset.docked").forEach(d => { if (d !== set) d.classList.remove("docked"); });
+  document.querySelectorAll(".fmt-sel").forEach(el => { if (!on || el !== fmtPlotOf(id)) el.classList.remove("fmt-sel"); });
+  // only touch what changes: the observer below would otherwise wake this again every frame
+  if ($("fmtEmpty").hidden !== !!set) $("fmtEmpty").hidden = !!set;
+  const nm = set ? fmtName(id) : "グラフを選んでください"; if ($("fmtName").textContent !== nm) $("fmtName").textContent = nm;
+  if (!set) return;
+  if (!set.classList.contains("docked")) { set.classList.add("docked"); if (!set.open) set.open = true; set.scrollTop = FMT.scroll; }
+  fmtPlotOf(id)?.classList.add("fmt-sel");
+}
+let fmtRaf = 0;
+const fmtLater = () => { cancelAnimationFrame(fmtRaf); fmtRaf = requestAnimationFrame(fmtSync); };
+new MutationObserver(() => { if (fmtOn()) fmtLater(); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+document.addEventListener("scroll", e => { if (e.target.classList?.contains("docked")) FMT.scroll = e.target.scrollTop; }, true);
+function fmtToggle(on) {
+  document.body.classList.toggle("fmt-on", on);
+  $("fmtBtn").setAttribute("aria-pressed", String(on));
+  uiPref("fmt", on ? "1" : "0");
+  fmtSync();
+  window.dispatchEvent(new Event("resize")); // graphs take the new page width
+}
+// open one section (and a curve's row) of the shown graph's settings
+function fmtOpen(id, sec, key) {
+  FMT.id = id; FMT.scroll = 0;
+  const box = fmtBox(id); if (!box) return;
+  box.closest("details:not([open])")?.setAttribute("open", "");
+  fmtSync();
+  const set = fmtSetOf(id); if (!set) return;
+  let el = key != null ? set.querySelector(`.ov-names [data-row="${CSS.escape(String(key))}"]`) : null;
+  if (!el && sec) el = set.querySelector(`[data-sec="${sec}"]`);
+  if (!el) { set.scrollTop = 0; return; }
+  set.scrollTop = Math.max(0, el.offsetTop - 8); FMT.scroll = set.scrollTop;
+  el.classList.remove("fmt-flash"); void el.offsetWidth; el.classList.add("fmt-flash");
+  (key != null ? el.querySelector("[data-scol]") : null)?.focus({ preventScroll: true });
+}
+// curve and legend clicks come from Plotly; where on the graph a click fell decides the section
+function fmtHook(el) {
+  if (el._fmtHooked || !el.on) return;
+  el._fmtHooked = true;
+  el.on("plotly_click", d => { const pt = d?.points?.[0]; FMT.curve = { el, key: pt?.data?.meta ?? null, t: Date.now() }; });
+  el.on("plotly_legendclick", d => {
+    if (!fmtOn()) return true; // the panel is closed: the legend keeps hiding / showing curves
+    FMT.curve = { el, key: d?.data?.[d.curveNumber]?.meta ?? null, t: Date.now(), legend: true };
+    return false;
+  });
+}
+// Plotly covers the page while the mouse is down, so the click itself never reaches the graph: a press on a graph and a release
+// close to it count as a click; Plotly's own curve / legend events (fired on release) are read a moment later
+let fmtDown = null;
+document.addEventListener("pointerdown", e => {
+  fmtDown = null;
+  if (!fmtOn() || e.button !== 0) return;
+  const el = e.target.closest?.(".js-plotly-plot");
+  if (!el || e.target.closest(".modebar")) return;
+  fmtDown = { el, x: e.clientX, y: e.clientY };
+}, true);
+document.addEventListener("pointerup", e => {
+  const d = fmtDown; fmtDown = null;
+  if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return; // a drag (zoom / pan), not a click
+  setTimeout(() => fmtClick(d.el, d.x, d.y), 60);
+}, true);
+function fmtClick(el, cx, cy) {
+  const id = fmtIdOfPlot(el); if (!id) return;
+  const c = FMT.curve && FMT.curve.el === el && Date.now() - FMT.curve.t < 800 ? FMT.curve : null; FMT.curve = null;
+  if (c && c.key != null) return fmtOpen(id, "series", c.key);
+  const L = el._fullLayout, r = el.getBoundingClientRect();
+  if (!L) return fmtOpen(id);
+  const s = L._size, x = cx - r.left, y = cy - r.top;
+  const sec = c?.legend ? "series" : y > s.t + s.h ? "x" : x < s.l ? "y" : y < s.t ? "text" : x > s.l + s.w ? "series" : null;
+  fmtOpen(id, sec);
+}
+$("fmtBtn").addEventListener("click", () => fmtToggle(!fmtOn()));
+$("fmtClose").addEventListener("click", () => fmtToggle(false));
 function setBusy(b) {
   S.fitting = b;
   ["fitBtn", "applyAllBtn", "fitAllBtn", "detectAllBtn"].forEach(id => { $(id).disabled = b; });
@@ -1060,16 +1158,16 @@ function renderTrend(qty, fitted, groups) {
   const rank = new Map(byOrder(f.order, series.map(s => seriesKey(s.g))).map((k, i) => [k, i + 1]));
   for (const s of series) {
     const color = PALETTE[s.k % PALETTE.length], label = f.names[seriesKey(s.g)] || groupLabel(s.g);
-    tr.push({ x: s.pts.map(o => o.x), y: s.pts.map(o => o.v), name: esc(label), legendgroup: `g${s.k}`, legendrank: rank.get(seriesKey(s.g)), mode: "markers", type: "scatter",
+    tr.push(styleTrace({ x: s.pts.map(o => o.x), y: s.pts.map(o => o.v), name: esc(label), legendgroup: `g${s.k}`, legendrank: rank.get(seriesKey(s.g)), mode: "markers", type: "scatter",
       // "not detected" points (0) are drawn as open circles
       marker: { size: 9, color, symbol: s.pts.map(o => (o.zero ? "circle-open" : "circle")), line: { width: s.pts.map(o => (o.zero ? 2 : 1)), color: s.pts.map(o => (o.zero ? color : "#ffffff")) } },
       error_y: { type: "data", array: s.pts.map(o => o.e), visible: showErr, color, thickness: 1, width: 3 },
-      customdata: s.pts.map(o => [o.file, o.peak]), hovertemplate: `%{customdata[0]}<br>%{customdata[1]}: %{y:.4g}<extra></extra>` });
+      customdata: s.pts.map(o => [o.file, o.peak]), hovertemplate: `%{customdata[0]}<br>%{customdata[1]}: %{y:.4g}<extra></extra>` }, f, seriesKey(s.g)));
     if (s.line) { // join the points in axis order; several files at one value are joined through their mean
       const byX = new Map();
       for (const o of s.pts) { if (!byX.has(o.order)) byX.set(o.order, { x: o.x, vs: [] }); byX.get(o.order).vs.push(o.v); }
       const ms = [...byX.entries()].sort((a, b) => a[0] - b[0]).map(([, m]) => ({ x: m.x, y: m.vs.reduce((a, b) => a + b, 0) / m.vs.length }));
-      tr.push({ x: ms.map(m => m.x), y: ms.map(m => m.y), legendgroup: `g${s.k}`, showlegend: false, mode: "lines", type: "scatter", line: { color, width: 1.6 }, hoverinfo: "skip" });
+      tr.push(styleTrace({ x: ms.map(m => m.x), y: ms.map(m => m.y), legendgroup: `g${s.k}`, showlegend: false, mode: "lines", type: "scatter", line: { color, width: 1.6 }, hoverinfo: "skip" }, f, seriesKey(s.g)));
     }
   }
   // automatic ranges: x spans every defined axis value (even ones without points), y spans the points and their error bars
@@ -1100,7 +1198,7 @@ function renderTrend(qty, fitted, groups) {
 }
 // the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], styles: {}, open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 // the graphs without a card of their own (the file page and SVD steps 2–4) keep the same kind of settings, keyed by their plot id
 const pfigDefaults = () => ({ ...trendDefaults(), xDir: "auto", offset: true, gapMode: "pack", gap: NaN, stack: [], gaps: {}, phSize: NaN, phScale: NaN });
@@ -1125,6 +1223,7 @@ function reviveTrend(tf) {
   FIG_SIZE.forEach(k => { f[k] = numOr(tf[k]); });
   f.fontSize = fontOf(f);
   f.order = Array.isArray(tf.order) ? tf.order.map(String) : [];
+  f.styles = reviveStyles(tf.styles);
   if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
   if (f.expMode !== "relayout") f.expMode = "scale";
   ["xTickMode", "yTickMode"].forEach(k => { if (f[k] !== "round") f[k] = "start"; });
@@ -1136,10 +1235,10 @@ function renderTrendSettings(series) {
   const byKey = new Map(series.map(s => [seriesKey(s.g), s]));
   const rows = byOrder(f.order, [...byKey.keys()]).map(k => { const s = byKey.get(k), label = groupLabel(s.g);
     return [k, label, PALETTE[s.k % PALETTE.length], { value: f.names[k] || "", placeholder: label }]; });
-  const key = rows.map(r => r[0]).join("|");
+  const key = rows.map(r => r[0]).join("|") + JSON.stringify(f.styles || {});
   if (box.dataset.sig === key && box.innerHTML) return; // rebuilt only when the plotted peaks or their order change
   box.dataset.sig = key; box.open = !!f.open;
-  box.innerHTML = settingsHTML(f, legendRows(rows) || '<span class="hint">グラフに入れたピークがありません。</span>', true);
+  box.innerHTML = settingsHTML(f, legendRows(rows, f.styles) || '<span class="hint">グラフに入れたピークがありません。</span>', true);
 }
 const ovDefaultName = (sp, f) => specLabel(sp, f?.legendBy || "cond");
 const LEGEND_BY = [["cond", "条件の値 (例: 24 h)"], ["both", "条件の値とファイル名"], ["name", "ファイル名"]];
@@ -1179,7 +1278,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({}), ti
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
   xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto", phSize: NaN, phScale: NaN,
-  legendPos: "right", legendBy: "cond", names: {}, order: [], open: false });
+  legendPos: "right", legendBy: "cond", names: {}, order: [], styles: {}, open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
 function legendOf(f, T) {
@@ -1194,9 +1293,44 @@ function byOrder(order, keys) {
   const pos = new Map((order || []).map((k, i) => [String(k), i]));
   return keys.map((k, i) => [k, pos.has(String(k)) ? pos.get(String(k)) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(a => a[0]);
 }
-const legendRows = rows => rows.map(([k, label, color, ph], i, all) => `<label data-row="${esc(k)}"><span class="sw2" style="background:${color}"></span>
+// each curve's own line: colour, dash and width (empty = as the graph draws it; that is a solid line unless the graph gives the
+// curve a meaning by its dash, e.g. a reconstruction)
+const LINE_DASH = [["", "自動"], ["solid", "実線"], ["dash", "破線"], ["dot", "点線"], ["dashdot", "一点鎖線"], ["longdash", "長い破線"]];
+const HEX6 = /^#[0-9a-f]{6}$/i;
+function reviveStyles(v) {
+  const out = {};
+  for (const [k, s] of Object.entries(v && typeof v === "object" ? v : {})) {
+    if (!s || typeof s !== "object") continue;
+    const o = {};
+    if (typeof s.c === "string" && HEX6.test(s.c)) o.c = s.c.toLowerCase();
+    if (LINE_DASH.some(([d]) => d && d === s.d)) o.d = s.d;
+    if (Number.isFinite(+s.w) && s.w !== null && s.w !== "" && +s.w >= 0.5 && +s.w <= 10) o.w = +s.w;
+    if (Object.keys(o).length) out[String(k)] = o;
+  }
+  return out;
+}
+const styleOf = (f, k) => (f?.styles && f.styles[String(k)]) || null;
+// apply a curve's own line style to a Plotly trace (markers and error bars take the colour too); meta keeps the curve's key for clicks
+function styleTrace(t, f, k) {
+  t.meta = String(k);
+  const s = styleOf(f, k); if (!s) return t;
+  if (s.c) {
+    t.line = { ...(t.line || {}), color: s.c };
+    if (t.marker) { const m = { ...t.marker, color: s.c }; if (m.line && Array.isArray(m.line.color)) m.line = { ...m.line, color: m.line.color.map(c => (c === "#ffffff" ? c : s.c)) }; t.marker = m; }
+    if (t.error_y) t.error_y = { ...t.error_y, color: s.c };
+  }
+  if (s.d) t.line = { ...(t.line || {}), dash: s.d };
+  if (Number.isFinite(s.w)) t.line = { ...(t.line || {}), width: s.w };
+  return t;
+}
+const styleCtl = (k, label, color, st) => { const s = st?.[String(k)] || {}, c = s.c || (HEX6.test(color) ? color : "#000000");
+  return `<span class="lstyle"><input type="color" data-scol="${esc(k)}" value="${c}" title="線の色" aria-label="${esc(label)} の線の色">
+      <select data-sdash="${esc(k)}" title="線の種類" aria-label="${esc(label)} の線の種類">${LINE_DASH.map(([v, l]) => `<option value="${v}" ${(s.d || "") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <input type="number" data-swid="${esc(k)}" min="0.5" max="10" step="0.5" value="${Number.isFinite(s.w) ? s.w : ""}" placeholder="太さ" title="線の太さ (px)" aria-label="${esc(label)} の線の太さ">
+      <button type="button" data-sreset="${esc(k)}" title="この線の色・種類・太さを自動に戻す" aria-label="${esc(label)} の線の書式を自動に戻す" ${st?.[String(k)] ? "" : "disabled"}>↺</button></span>`; };
+const legendRows = (rows, st) => rows.map(([k, label, color, ph], i, all) => `<label data-row="${esc(k)}"><span class="sw2" style="background:${st?.[String(k)]?.c || color}"></span>
       <input type="text" data-name="${esc(k)}" value="${esc(ph.value)}" placeholder="${esc(ph.placeholder)}" aria-label="${esc(label)} の凡例名" autocomplete="off">
-      <small>${esc(label)}</small>
+      <small>${esc(label)}</small>${styleCtl(k, label, color, st)}
       <span class="ordbtns"><button type="button" data-ord="up" data-key="${esc(k)}" ${i === 0 ? "disabled" : ""} aria-label="${esc(label)} を上へ" title="上へ">↑</button><button type="button" data-ord="down" data-key="${esc(k)}" ${i === all.length - 1 ? "disabled" : ""} aria-label="${esc(label)} を下へ" title="下へ">↓</button></span></label>`).join("");
 const FIG_NUM = ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], FIG_BOOL = ["xAuto", "yAuto", "grid", "legend", "offset", "showRef", "showPhase"];
 // text size (px, on screen and in saved images) and the size of a saved image (px; empty = as on screen)
@@ -1247,7 +1381,7 @@ const stackRows = (rows, gaps = {}) => rows.map(([k, label, color], i, all) => `
       ${i < all.length - 1 ? `<label class="sgap">下との間隔<input type="number" step="any" data-sgap="${esc(k)}" value="${Number.isFinite(gaps[k]) ? gaps[k] : ""}" placeholder="共通" aria-label="${esc(label)} と下の曲線との間隔"></label>` : '<span class="sgap"></span>'}
       <span class="ordbtns"><button type="button" data-sord="up" data-key="${esc(k)}" ${i === 0 ? "disabled" : ""} aria-label="${esc(label)} を上へ" title="上へ">↑</button><button type="button" data-sord="down" data-key="${esc(k)}" ${i === all.length - 1 ? "disabled" : ""} aria-label="${esc(label)} を下へ" title="下へ">↓</button></span></div>`).join("");
 function stackHTML(f, rows) {
-  return `<fieldset class="stackset"><legend>重ねる順と、曲線ごとの間隔 (ずらして並べるとき)</legend>
+  return `<fieldset class="stackset" data-sec="stack"><legend>重ねる順と、曲線ごとの間隔 (ずらして並べるとき)</legend>
         <div class="stack-list">${stackRows(rows, f.gaps) || '<span class="hint">表示するものがありません。</span>'}</div>
         <p class="hint">上の行ほどグラフの上に描きます。「下との間隔」はその曲線と 1 つ下の曲線の間隔 (縦軸の単位) で、空欄ならグラフの上で選んだ共通の間隔を使います。
           <button type="button" class="linkish" data-sord="reverse">上下を反転</button> <button type="button" class="linkish" data-sord="legend">凡例の並びに合わせる</button> <button type="button" class="linkish" data-sord="reset">元の順に戻す</button>
@@ -1274,26 +1408,26 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
   const field = (k, label) => `<label class="f">${label}<input type="number" step="any" data-k="${k}" value="${num(k)}"></label>`;
   return `<summary>軸・目盛り・凡例の設定</summary>
       <div class="ov-grid">
-        <fieldset><legend>軸の名前</legend>
+        <fieldset data-sec="names"><legend>軸の名前</legend>
           <label class="f">横軸名<input type="text" data-k="xTitle" value="${esc(f.xTitle)}" autocomplete="off"></label>
           <label class="f">縦軸名<input type="text" data-k="yTitle" value="${esc(f.yTitle)}" autocomplete="off"></label></fieldset>
-        <fieldset><legend>横軸の範囲と目盛り</legend>${box("xAuto", "自動 (データから決める)")}
+        <fieldset data-sec="x"><legend>横軸の範囲と目盛り</legend>${box("xAuto", "自動 (データから決める)")}
           <div class="row3">${field("xMin", "最小")}${field("xMax", "最大")}${field("xStep", "目盛り間隔")}</div>${tickSel("xTickMode")}
           ${isTrend ? '<p class="hint xcat-note" hidden>横軸がラベルのときは、範囲と目盛りは指定できません。</p>' : ""}</fieldset>
-        <fieldset><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
+        <fieldset data-sec="y"><legend>縦軸の範囲と目盛り</legend>${box("yAuto", "自動 (データから決める)")}
           <div class="row3">${field("yMin", "最小")}${field("yMax", "最大")}${field("yStep", "目盛り間隔")}</div>${tickSel("yTickMode")}</fieldset>
-        <fieldset><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}
+        <fieldset data-sec="show"><legend>表示</legend>${box("grid", "目盛り線 (主目盛りの位置)")}${box("legend", "凡例")}
           <label class="f">凡例の位置<select data-k="legendPos">${LEGEND_POS.map(([v, l]) => `<option value="${v}" ${(f.legendPos || "right") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>${isTrend ? "" :
             `<label class="f">凡例の表記 (自動のとき)<select data-k="legendBy">${LEGEND_BY.map(([v, l]) => `<option value="${v}" ${(f.legendBy || "cond") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`}${isTrend ? "" : box("offset", "縦にずらして重ねる") + (isDiff ? box("zero", "差スペクトルの 0 の線") : "") + box("showRef", isDiff ? "元のスペクトルの基準ピーク (Si など) の位置を表示" : "基準ピーク (Si など) の位置を表示") + `
           <label class="f">基準ピークの表記<input type="text" data-k="refLabel" value="${esc(f.refLabel || "")}" placeholder="自動 (ピーク名)" autocomplete="off"></label>
           <label class="f">基準ピークの描き方<select data-k="refStyle">${REF_STYLES.map(([v, l]) => `<option value="${v}" ${(f.refStyle || "all") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <p class="hint">表記に {pos} と書くとその位置の数値が入ります (例: Si(111) {pos}°)。</p>`}</fieldset>
-        <fieldset><legend>画面でのグラフの大きさ</legend>
+        <fieldset data-sec="view"><legend>画面でのグラフの大きさ</legend>
           <div class="row2"><label class="f">幅 (px)<input type="number" min="100" max="6000" step="10" data-k="viewW" value="${num("viewW")}" placeholder="画面に合わせる"></label>
             <label class="f">高さ (px)<input type="number" min="100" max="6000" step="10" data-k="viewH" value="${num("viewH")}" placeholder="標準"></label></div>
           <p class="hint">グラフの右下の角 (◢) をドラッグしても自由に変えられます。変えた大きさはここに出て、プロジェクトに保存されます。保存する画像も、保存時の幅・高さが空欄ならこの大きさになります。</p>
           <div class="btns"><button type="button" class="viewreset">画面に合わせた大きさに戻す</button></div></fieldset>
-        <fieldset><legend>文字と保存サイズ</legend>
+        <fieldset data-sec="text"><legend>文字と保存サイズ</legend>
           <label class="f">文字の大きさ (px)<input type="number" min="6" max="48" step="1" data-k="fontSize" value="${fontOf(f)}"></label>
           <div class="row2"><label class="f">保存時の幅 (px)<input type="number" min="100" max="6000" step="10" data-k="expW" value="${num("expW")}" placeholder="画面と同じ"></label>
             <label class="f">保存時の高さ (px)<input type="number" min="100" max="6000" step="10" data-k="expH" value="${num("expH")}" placeholder="画面と同じ"></label></div>
@@ -1303,8 +1437,10 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
           <p class="hint">文字の大きさは画面と保存画像の両方に効きます。「全体を拡大・縮小」では、画面の見た目の縮尺のまま画像全体を指定の大きさにします (幅か高さの片方だけでも可。もう片方は画面の縦横比に合わせます)。幅・高さが空欄なら画面の大きさで保存します。解像度 (2×, 4×) はこの大きさに掛かります。</p></fieldset>
       </div>
       ${isTrend ? "" : stackHTML(f, stackRowsData || [])}
-      <fieldset><legend>凡例名と並び順</legend><div class="ov-names">${namesHTML}</div>
-        <p class="hint">↑↓ で凡例の並び順を変えられます。<button type="button" class="linkish" data-ord="reverse">上下を反転</button> <button type="button" class="linkish" data-ord="reset">元の順に戻す</button></p></fieldset>
+      <fieldset data-sec="series"><legend>凡例名・並び順・線の色と種類</legend><div class="ov-names">${namesHTML}</div>
+        <p class="hint">↑↓ で凡例の並び順を変えられます。<button type="button" class="linkish" data-ord="reverse">上下を反転</button> <button type="button" class="linkish" data-ord="reset">元の順に戻す</button></p>
+        <p class="hint">色・線の種類・太さ (px) は曲線ごとに変えられます。「自動」はグラフの標準 (基本は実線) です。↺ でその線を自動に戻します。
+          <button type="button" class="linkish" data-sall="solid">すべて実線にする</button> <button type="button" class="linkish" data-sall="reset">線の書式をすべて自動に戻す</button></p></fieldset>
       <p class="status figmsg" role="status"></p>
       <div class="btns"><button type="button" data-figact="reset">${isTrend ? "このグラフ" : "この図"}の設定を初期値に戻す</button></div>
       <p class="hint">「自動」のあいだは、データの範囲からきりのよい最小・最大・目盛り間隔 (1, 2, 2.5, 5 × 10ⁿ) を決めて入力欄に表示します。数値を書き換えるとその軸は手動になります。軸名と凡例名は空欄なら自動です。</p>`;
@@ -1313,7 +1449,7 @@ function figCardHTML(f, i, all, fam = FIG_FAM.cmp) {
   const shown = figSpecs(f, all), n = fam.list().length;
   const bySid = new Map(shown.map(sp => [String(sp.id), sp]));
   const names = legendRows(byOrder(f.order, [...bySid.keys()]).map(k => { const sp = bySid.get(k);
-    return [k, sp.name, colorOfSpec(sp, all), { value: f.names[sp.id] || "", placeholder: ovDefaultName(sp, f) }]; })) || '<span class="hint">表示するデータがありません。</span>';
+    return [k, sp.name, colorOfSpec(sp, all), { value: f.names[sp.id] || "", placeholder: ovDefaultName(sp, f) }]; }), f.styles) || '<span class="hint">表示するデータがありません。</span>';
   return `<article class="figcard" data-fig="${fam.pre}${f.id}">
     <div class="fighead">
       <label class="f figname">図の名前<input type="text" data-k="title" value="${esc(f.title)}" placeholder="${esc(fam.title({ title: "" }, i))}" autocomplete="off"></label>
@@ -1373,7 +1509,7 @@ function renderFigure(f, i, all, fam = FIG_FAM.cmp) {
   const traces = series.map(({ sp, x, y }) => {
     const off = level.get(String(sp.id)), ys = Float64Array.from(y, v => v + off);
     if (x.length) { x0 = Math.min(x0, x[0]); x1 = Math.max(x1, x[x.length - 1]); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys)); }
-    return { x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp, f)), legendrank: rank.get(String(sp.id)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } };
+    return styleTrace({ x, y: ys, name: esc(f.names[sp.id] || ovDefaultName(sp, f)), legendrank: rank.get(String(sp.id)), mode: "lines", type: "scatter", line: { width: 1, color: colorOfSpec(sp, all) } }, f, sp.id);
   });
   const refs = f.showRef ? refMarks(series, traces, all) : [];
   const pad = 0.04 * ((y1 - y0) || 1), span0 = (y1 - y0) || 1;
@@ -1509,6 +1645,14 @@ onGraphs("change", e => {
     const id = +t.dataset.sample, cur = new Set(f.samples ?? all.map(sp => sp.id));
     t.checked ? cur.add(id) : cur.delete(id);
     f.samples = all.map(sp => sp.id).filter(x => cur.has(x)); // keep the file-list order
+  } else if ("scol" in t.dataset || "sdash" in t.dataset || "swid" in t.dataset) { // one curve's colour, dash or width
+    const k = t.dataset.scol ?? t.dataset.sdash ?? t.dataset.swid, s = { ...(f.styles?.[k] || {}) };
+    if ("scol" in t.dataset) s.c = t.value.toLowerCase();
+    else if ("sdash" in t.dataset) { if (t.value) s.d = t.value; else delete s.d; }
+    else { const v = parseFloat(t.value); if (v >= 0.5 && v <= 10) s.w = v; else delete s.w; t.value = Number.isFinite(s.w) ? s.w : ""; }
+    f.styles = { ...(f.styles || {}) };
+    if (Object.keys(s).length) f.styles[k] = s; else delete f.styles[k];
+    rebuildCards(f);
   } else if (t.dataset.name) {
     const v = t.value.trim(); if (v) f.names[t.dataset.name] = v; else delete f.names[t.dataset.name];
   } else if (t.dataset.k) {
@@ -1528,6 +1672,20 @@ onGraphs("change", e => {
     else { f[k] = t.value.trim(); if (k === "mode") f.yAuto = true; } // a new scale needs a fresh automatic y range
   } else return;
   redrawFig(f);
+});
+// ↺ one curve's line back to automatic; all curves solid / all automatic
+onGraphs("click", e => {
+  const b = e.target.closest("[data-sreset], [data-sall]"), f = b && figOf(b);
+  if (!f) return;
+  e.preventDefault();
+  f.styles = { ...(f.styles || {}) };
+  if (b.dataset.sreset != null) delete f.styles[b.dataset.sreset];
+  else if (b.dataset.sall === "reset") f.styles = {};
+  else {
+    const box = b.closest("fieldset")?.querySelector(".ov-names");
+    for (const r of box ? box.querySelectorAll("[data-row]") : []) f.styles[r.dataset.row] = { ...(f.styles[r.dataset.row] || {}), d: "solid" };
+  }
+  rebuildCards(f); redrawFig(f);
 });
 onGraphs("toggle", e => { const f = e.target.matches?.("details") && figOf(e.target); if (f) f.open = e.target.open; }, true);
 const cardOf = f => (isPfig(f) ? document.querySelector(`[data-fig="p:${CSS.escape(pfigKey(f))}"]`) : f === S.trendFig ? $("trendCard") : isTfig(f) ? document.querySelector(`[data-fig="t:${CSS.escape(f.key)}"]`)
@@ -1766,7 +1924,7 @@ function dfigItems(f, all) {
 function dfigCardHTML(f, i, all) {
   const items = dfigItems(f, all), byK = new Map(items.map(it => [it.key, it]));
   const names = legendRows(byOrder(f.order, items.map(it => it.key)).map(k => { const it = byK.get(k);
-    return [k, it.label, it.color, { value: f.names[k] || "", placeholder: it.ph || it.label }]; })) || '<span class="hint">グラフに載せるものがありません。</span>';
+    return [k, it.label, it.color, { value: f.names[k] || "", placeholder: it.ph || it.label }]; }), f.styles) || '<span class="hint">グラフに載せるものがありません。</span>';
   const chip = (key, on, dis, color, label) => `<label class="chip"><input type="checkbox" data-item="${key}" ${on ? "checked" : ""} ${dis ? "disabled" : ""}>
     <span class="sw2" style="background:${color}"></span>${esc(label)}</label>`;
   return `<article class="figcard" data-fig="d${f.id}">
@@ -1834,8 +1992,8 @@ function renderDiffFigure(f, i, all) {
     const ys = Float64Array.from(s.y, v => v + s.off), xa = s.x[0], xb = s.x[s.x.length - 1];
     x0 = Math.min(x0, xa, xb); x1 = Math.max(x1, xa, xb); y0 = Math.min(y0, arrMin(ys)); y1 = Math.max(y1, arrMax(ys));
     if (s.d && f.zero) { y0 = Math.min(y0, s.off); y1 = Math.max(y1, s.off); }
-    return { x: s.x, y: ys, name: esc(f.names[s.key] || s.ph || s.label), legendrank: rank.get(s.key), mode: "lines", type: "scatter",
-      line: { width: s.d ? 1.6 : 1, color: s.color } };
+    return styleTrace({ x: s.x, y: ys, name: esc(f.names[s.key] || s.ph || s.label), legendrank: rank.get(s.key), mode: "lines", type: "scatter",
+      line: { width: s.d ? 1.6 : 1, color: s.color } }, f, s.key);
   });
   const spIdx = series.map((s, k) => (s.sp ? k : -1)).filter(k => k >= 0);
   const refs = f.showRef && spIdx.length ? refMarks(spIdx.map(k => series[k]), spIdx.map(k => traces[k]), all) : [];
@@ -3129,7 +3287,7 @@ function pfigSetHTML(f, rows, srows, o) {
     (o.phase ? `<label class="f phq">帰属の記号の大きさ (px)<input type="number" min="2" max="40" step="1" data-k="phSize" value="${Number.isFinite(f.phSize) ? f.phSize : ""}" placeholder="自動"></label>
       <label class="f phq">点線の長さ (倍)<input type="number" min="0.1" max="10" step="0.1" data-k="phScale" value="${Number.isFinite(f.phScale) ? f.phScale : ""}" placeholder="1"></label>` : "") +
     `<span class="ordq">${o.stack ? '<button type="button" data-sord="reverse" title="曲線を重ねる順を上下反転">⇅ 重ね順を反転</button>' : ""}<button type="button" data-ord="reverse" title="凡例の並び順を上下反転">⇅ 凡例を反転</button></span></div>`;
-  return quick + `<details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, legendRows(rows) || '<span class="hint">表示するものがありません。</span>', true)}${o.stack ? stackHTML(f, srows) : ""}</details>`;
+  return quick + `<details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, legendRows(rows, f.styles) || '<span class="hint">表示するものがありません。</span>', true)}${o.stack ? stackHTML(f, srows) : ""}</details>`;
 }
 // draw one of these graphs with its settings (axis names, ranges and ticks, grid, legend names / order / position, text size, saved size,
 // x direction, and for stacked curves the stacking order and spacing). o: { id, traces (with .key), labels {key: default name}, colors {key},
@@ -3139,7 +3297,7 @@ function drawPfig(o) {
   if (!div) return null;
   const uniq = [...new Set(o.traces.filter(t => t.key != null).map(t => String(t.key)))];
   if (box) {
-    const sigKey = [uniq.map(k => `${k}=${o.labels[k] || ""}`).join("|"), (f.order || []).join("."), (f.stack || []).join("."), o.kind, !!o.stack, !!o.phase].join("#");
+    const sigKey = [uniq.map(k => `${k}=${o.labels[k] || ""}`).join("|"), (f.order || []).join("."), (f.stack || []).join("."), o.kind, !!o.stack, !!o.phase, JSON.stringify(f.styles || {})].join("#");
     if (box.dataset.sig !== sigKey) {
       box.dataset.sig = sigKey;
       const rows = byOrder(f.order, uniq).map(k => [k, o.labels[k] || k, o.colors?.[k] || "#8a949c", { value: f.names[k] || "", placeholder: o.labels[k] || k }]);
@@ -3159,7 +3317,9 @@ function drawPfig(o) {
     for (const t of traces) { const d = t.key != null ? off.get(String(t.key)) : 0; if (d) t.y = Array.from(t.y, v => v + d); }
   }
   const rank = new Map(byOrder(f.order, uniq).map((k, i) => [k, i + 1]));
-  for (const t of traces) if (t.key != null) { const k = String(t.key); if (f.names[k]) t.name = esc(f.names[k]); t.legendrank = rank.get(k); delete t.key; }
+  // a curve's own style goes to its legend trace only (helpers sharing the key, e.g. a reconstruction or a zero line, keep theirs)
+  for (const t of traces) if (t.key != null) { const k = String(t.key); if (f.names[k]) t.name = esc(f.names[k]); t.legendrank = rank.get(k);
+    if (t.showlegend !== false && !t.fill && t.visible !== false) styleTrace(t, f, k); else t.meta = k; delete t.key; }
   const numX = o.kind !== "cat";
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const t of traces) {
@@ -3585,6 +3745,7 @@ $("rcBand").addEventListener("change", e => { S.svd.rcBand = e.target.checked; r
 $("rcSel").addEventListener("change", e => { S.svd.rcSel = e.target.value; renderSvd(); });
 $("reconTbl").addEventListener("click", e => { const tr = e.target.closest("tr[data-rcsel]"); if (!tr) return; S.svd.rcSel = S.svd.rcSel === tr.dataset.rcsel ? "all" : tr.dataset.rcsel; renderSvd(); });
 $("rcKBtn").addEventListener("click", runReconK);
+if (uiPref("fmt") === "1") setTimeout(() => fmtToggle(true), 0);
 $("rcPair").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; S.svd.rcPair = b.dataset.v; pfigOf("nmfRecon").yAuto = true; renderSvd(); });
 $("rcGap").addEventListener("change", e => { const v = e.target.value.trim(); S.svd.rcGap = v === "" || !(+v >= 0) ? NaN : +v; pfigOf("nmfRecon").yAuto = true; renderSvd(); });
 let svdNameTimer = 0;
@@ -3666,7 +3827,7 @@ function renderSvdTrends(R, P, N) {
           <span class="tcount"><span class="sw2" style="background:${G.color}"></span>${G.rows.length} 本のピーク</span>
           <div class="btns">${saveBarHTML(`svdtr-${G.key}`, G.title)}</div></div>
         <div class="plotbox figure"><div class="cplot" id="svdtr-${G.key}"></div><div class="placeholder figempty" hidden></div></div>
-        <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, legendRows(rows) || '<span class="hint">ピークがありません。</span>', true)}</details></article>`;
+        <details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, legendRows(rows, f.styles) || '<span class="hint">ピークがありません。</span>', true)}</details></article>`;
     }).join("");
     fillSaveBars(box);
   }
@@ -3690,11 +3851,11 @@ function renderSvdTrends(R, P, N) {
       const pts = svdTrendPoints(o.row, curves, tr.qty, numAxis), k = seriesKey(o.row.g), color = PALETTE[P.rows.indexOf(o.row) % PALETTE.length];
       if (!pts.length) continue;
       for (const t of pts) { const e = showErr ? t.e : 0; y0 = Math.min(y0, t.v - e); y1 = Math.max(y1, t.v + e); if (numAxis) { x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x); } }
-      traces.push({ x: pts.map(t => t.x), y: pts.map(t => t.v), name: esc(f.names[k] || groupLabel(o.row.g) + (o.neg ? " (逆)" : "")), legendrank: rank.get(k),
+      traces.push(styleTrace({ x: pts.map(t => t.x), y: pts.map(t => t.v), name: esc(f.names[k] || groupLabel(o.row.g) + (o.neg ? " (逆)" : "")), legendrank: rank.get(k),
         mode: tr.line ? "lines+markers" : "markers", type: "scatter", line: { color, width: 1.6, dash: o.neg ? "dash" : "solid" },
         marker: { size: 8, color, symbol: pts.map(t => (t.zero ? "circle-open" : "circle")), line: { width: pts.map(t => (t.zero ? 2 : 1)), color: pts.map(t => (t.zero ? color : "#ffffff")) } },
         error_y: { type: "data", array: pts.map(t => t.e), visible: showErr, color, thickness: 1, width: 3 },
-        customdata: pts.map(t => t.file), hovertemplate: `%{customdata}<br>${esc(groupLabel(o.row.g))}: %{y:.4g}<extra></extra>` });
+        customdata: pts.map(t => t.file), hovertemplate: `%{customdata}<br>${esc(groupLabel(o.row.g))}: %{y:.4g}<extra></extra>` }, f, k));
     }
     if (f.xAuto && numAxis) { const nx = niceAxis(x0, x1, 8, false); if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step }); }
     if (f.yAuto) { const ny = niceAxis(y0, y1, 6, ["area", "ratio"].includes(tr.qty)); if (ny) Object.assign(f, { yMin: ny.min, yMax: ny.max, yStep: ny.step }); }
@@ -4289,6 +4450,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     FIG_SIZE.forEach(k => { f[k] = numOr(o[k]); });
     f.fontSize = fontOf(f);
     f.order = Array.isArray(o.order) ? o.order.map(String) : [];
+    f.styles = reviveStyles(o.styles);
     f.stack = Array.isArray(o.stack) ? o.stack.map(String) : [];
     f.gaps = Object.fromEntries(Object.entries(o.gaps && typeof o.gaps === "object" ? o.gaps : {}).filter(([, v]) => Number.isFinite(v)));
     f.gap = numOr(o.gap);
@@ -4903,6 +5065,12 @@ const TIP_SEL = [
   ["[data-cols], [data-dcols]", "グラフを縦に並べるか、横に並べるかを切り替えます。"],
   ["[data-svdname]", "この成分の名前です (例: product1)。グラフの凡例・表・Excel に使われます。"],
   ["[data-svdcph]", "この成分がどの相・化合物かを選びます。同じ相を選んだ成分は「相ごとの含有率」のグラフで 1 本に合計されます。"],
+  ["[data-scol]", "この曲線の線の色を選びます (記号や誤差棒も同じ色になります)。"],
+  ["[data-sdash]", "この曲線の線の種類 (実線・破線・点線・一点鎖線・長い破線) を選びます。「自動」はグラフの標準です。"],
+  ["[data-swid]", "この曲線の線の太さ (px) です。空欄なら自動です。"],
+  ["[data-sall=solid]", "このグラフのすべての曲線を実線にします。"],
+  ["[data-sall=reset]", "このグラフのすべての曲線の色・種類・太さを自動に戻します。"],
+  ["#fmtBtn", "右側に書式設定のパネルを開きます。グラフを押すとそのグラフの設定が出て、曲線・凡例を押せばその線、軸を押せば軸、タイトルを押せば文字の設定に移ります。"],
   ["#rcSel", "すべての条件を縦にずらして表示するか、1 つの条件だけを大きく表示するかを選びます。1 つだけのときは、成分ごとの寄与 (含有量 × 成分スペクトル) も細線で描きます。"],
   ["#rcBand", "差スペクトルに、ノイズの幅 (±2σ) を灰色の帯で重ねます。差がこの帯の中に収まっていれば、ノイズ程度です。"],
   ["#rcPair [data-v='overlay']", "同じ試料の実測と再構成を、ずらさずに重ねます。ぴったり重なっていれば、よく再現できています。"],

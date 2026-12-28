@@ -88,6 +88,15 @@
     <button class="tab cmp-tab" id="cmpBtn" type="button" role="tab" aria-selected="false" title="全ファイルのピーク面積を比べる" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M2 13V7M6 13V3M10 13V9M14 13V5" style="fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"/></svg>全データ比較解析</button>
     <button class="tab cmp-tab diff-tab" id="diffBtn" type="button" role="tab" aria-selected="false" title="スペクトル同士を引き算して比べる" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M1 9c2 0 2-6 4-6s2 6 4 6 2-3 5-3M4 13h7" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"/></svg>差スペクトル</button>
     <button class="tab cmp-tab diff-tab" id="svdBtn" type="button" role="tab" aria-selected="false" title="スペクトルの組を特異値分解して、成分の数と各ピークの関係を見る" hidden><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><path d="M2 2v11h11M4 4h1M6.5 7h1M9 9.5h1M11.5 11h1" style="fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"/></svg>特異値解析</button>
+    <button class="fmt-btn" id="fmtBtn" type="button" aria-pressed="false" aria-controls="fmtPane">⚙ 書式設定</button>
+  </div>
+
+  <!-- the format panel: the settings of the graph last clicked are shown here (the settings themselves stay in their graph's card
+       and are only placed on the right while docked) -->
+  <div id="fmtPane" role="complementary" aria-label="グラフの書式設定">
+    <div class="fmt-head"><div class="fmt-title"><small>書式設定</small><b id="fmtName">グラフを選んでください</b></div>
+      <button type="button" id="fmtClose" title="書式設定を閉じる" aria-label="書式設定を閉じる">×</button></div>
+    <p class="fmt-empty" id="fmtEmpty">グラフを押すと、そのグラフの設定がここに出ます。<br>曲線や凡例を押すとその線の色・種類、軸を押すと軸の設定、タイトルを押すと文字の設定が開きます。</p>
   </div>
 
   <!-- ===== per-file analysis ===== -->
