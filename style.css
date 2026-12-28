@@ -146,6 +146,9 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .figquick .gapq { flex: 0 1 170px; }
 .figquick .phq { flex: 0 1 130px; }
 .pfset { margin-top: 6px; display: grid; gap: 6px; }
+/* every graph can be resized by dragging its bottom-right corner; a graph wider than its box scrolls sideways */
+.js-plotly-plot { resize: both; overflow: hidden; min-width: 200px; min-height: 160px; max-width: none; }
+.plotbox { overflow-x: auto; }
 .pfset:empty { display: none; }
 .figquick .ordq { display: inline-flex; gap: 6px; }
 .figquick .gapq.dim input { color: var(--muted); }

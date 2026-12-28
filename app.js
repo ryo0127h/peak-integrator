@@ -596,6 +596,37 @@ function plotBase() {
   };
 }
 const PCFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d", "toImage"] }; // images are saved through the save bars
+// on-screen size of every graph: the figure's viewW / viewH (px; empty = fit the page). Each graph can also be resized by dragging its
+// bottom-right corner (CSS resize); the browser then writes the new size into the element's style, which is noticed here and kept.
+const plotFig = el => { try { return el.closest("[data-fig]") ? figOf(el) : S.pfigs?.[el.id] || null; } catch { return null; } };
+function presize(el) {
+  const f = plotFig(el);
+  if (!f) return;
+  const w = Number.isFinite(f.viewW) ? `${Math.round(f.viewW)}px` : "", h = Number.isFinite(f.viewH) ? `${Math.round(f.viewH)}px` : "";
+  if (el.style.width !== w) el.style.width = w;
+  if (el.style.height !== h) el.style.height = h;
+  el._piSet = { w, h };
+  if (!el._piObs) {
+    el._piObs = new ResizeObserver(() => {
+      if (el._piSet && (el.style.width !== el._piSet.w || el.style.height !== el._piSet.h)) { // dragged by the user
+        const g = plotFig(el);
+        if (g) {
+          if (el.style.width) g.viewW = Math.round(el.offsetWidth);
+          if (el.style.height) g.viewH = Math.round(el.offsetHeight);
+          el._piSet = { w: el.style.width, h: el.style.height };
+          const box = el.closest("[data-fig]") || el.parentElement?.querySelector(".pfset");
+          box?.querySelectorAll('[data-k="viewW"], [data-k="viewH"]').forEach(i => { const v = g[i.dataset.k]; i.value = Number.isFinite(v) ? v : ""; });
+          clearTimeout(el._piSave); el._piSave = setTimeout(() => { scheduleAutosave(); updateDirty?.(); }, 300);
+        }
+      }
+      cancelAnimationFrame(el._piRaf);
+      el._piRaf = requestAnimationFrame(() => { if (el.data && el._fullLayout && el.offsetParent) try { Plotly.Plots.resize(el); } catch {} });
+    });
+    el._piObs.observe(el);
+  }
+}
+if (window.Plotly) { const react = Plotly.react.bind(Plotly);
+  Plotly.react = (gd, ...rest) => { const el = typeof gd === "string" ? document.getElementById(gd) : gd; if (el) presize(el); return react(el || gd, ...rest); }; }
 function setBusy(b) {
   S.fitting = b;
   ["fitBtn", "applyAllBtn", "fitAllBtn", "detectAllBtn"].forEach(id => { $(id).disabled = b; });
@@ -1069,7 +1100,7 @@ function renderTrend(qty, fitted, groups) {
 }
 // the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 // the graphs without a card of their own (the file page and SVD steps 2–4) keep the same kind of settings, keyed by their plot id
 const pfigDefaults = () => ({ ...trendDefaults(), xDir: "auto", offset: true, gapMode: "pack", gap: NaN, stack: [], gaps: {}, phSize: NaN, phScale: NaN });
@@ -1147,7 +1178,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({}), ti
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto", phSize: NaN, phScale: NaN,
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto", phSize: NaN, phScale: NaN,
   legendPos: "right", legendBy: "cond", names: {}, order: [], open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
@@ -1169,7 +1200,7 @@ const legendRows = rows => rows.map(([k, label, color, ph], i, all) => `<label d
       <span class="ordbtns"><button type="button" data-ord="up" data-key="${esc(k)}" ${i === 0 ? "disabled" : ""} aria-label="${esc(label)} を上へ" title="上へ">↑</button><button type="button" data-ord="down" data-key="${esc(k)}" ${i === all.length - 1 ? "disabled" : ""} aria-label="${esc(label)} を下へ" title="下へ">↓</button></span></label>`).join("");
 const FIG_NUM = ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], FIG_BOOL = ["xAuto", "yAuto", "grid", "legend", "offset", "showRef", "showPhase"];
 // text size (px, on screen and in saved images) and the size of a saved image (px; empty = as on screen)
-const FIG_SIZE = ["fontSize", "expW", "expH"];
+const FIG_SIZE = ["fontSize", "expW", "expH", "viewW", "viewH"];
 const fontOf = f => (Number.isFinite(f.fontSize) && f.fontSize >= 6 && f.fontSize <= 48 ? f.fontSize : 12);
 // title, ticks/legend and margins follow the base text size
 function figText(f) {
@@ -1257,6 +1288,11 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
           <label class="f">基準ピークの表記<input type="text" data-k="refLabel" value="${esc(f.refLabel || "")}" placeholder="自動 (ピーク名)" autocomplete="off"></label>
           <label class="f">基準ピークの描き方<select data-k="refStyle">${REF_STYLES.map(([v, l]) => `<option value="${v}" ${(f.refStyle || "all") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <p class="hint">表記に {pos} と書くとその位置の数値が入ります (例: Si(111) {pos}°)。</p>`}</fieldset>
+        <fieldset><legend>画面でのグラフの大きさ</legend>
+          <div class="row2"><label class="f">幅 (px)<input type="number" min="100" max="6000" step="10" data-k="viewW" value="${num("viewW")}" placeholder="画面に合わせる"></label>
+            <label class="f">高さ (px)<input type="number" min="100" max="6000" step="10" data-k="viewH" value="${num("viewH")}" placeholder="標準"></label></div>
+          <p class="hint">グラフの右下の角 (◢) をドラッグしても自由に変えられます。変えた大きさはここに出て、プロジェクトに保存されます。保存する画像も、保存時の幅・高さが空欄ならこの大きさになります。</p>
+          <div class="btns"><button type="button" class="viewreset">画面に合わせた大きさに戻す</button></div></fieldset>
         <fieldset><legend>文字と保存サイズ</legend>
           <label class="f">文字の大きさ (px)<input type="number" min="6" max="48" step="1" data-k="fontSize" value="${fontOf(f)}"></label>
           <div class="row2"><label class="f">保存時の幅 (px)<input type="number" min="100" max="6000" step="10" data-k="expW" value="${num("expW")}" placeholder="画面と同じ"></label>
@@ -2006,6 +2042,12 @@ function scaleSvg(url, k) { // an SVG keeps its drawing and is given a k-times l
   return new Blob([svg], { type: "image/svg+xml" });
 }
 document.addEventListener("click", e => {
+  const v = e.target.closest(".viewreset"), vf = v && figOf(v);
+  if (vf) {
+    vf.viewW = NaN; vf.viewH = NaN;
+    v.closest("fieldset")?.querySelectorAll('[data-k="viewW"], [data-k="viewH"]').forEach(i => { i.value = ""; });
+    redrawFig(vf); scheduleAutosave(); return;
+  }
   const c = e.target.closest(".imgcopy");
   if (c) { const bar = c.closest(".savebar"); copyPlot(bar.dataset.target, +bar.querySelector(".imgscale").value); return; }
   const b = e.target.closest(".imgsave");
@@ -4706,6 +4748,8 @@ const TIP_SEL = [
   ["[data-dk=offset]", "一定のずれ c も合わせて、A − α×B − … − c の形で決めます。"],
   [".imgsave", "このグラフを画像 (PNG / SVG / JPEG) で保存します。大きさと解像度は横の設定で変えられます。"],
   [".imgcopy", "このグラフを PNG 画像としてクリップボードにコピーします。Word や PowerPoint などにそのまま貼り付けられます (Ctrl+V)。大きさと解像度は保存と同じです。"],
+  ["[data-k=viewW], [data-k=viewH]", "画面に表示するグラフの幅・高さ (px) です。空欄なら画面に合わせます。グラフの右下の角をドラッグしても変えられます。"],
+  [".viewreset", "グラフの大きさを、画面に合わせた標準の大きさに戻します。"],
   ["[data-phact=add]", "相・化合物 (例: ZIF-8) を登録します。色と記号を決めて、ピークに帰属できます。"],
   ["[data-phact=del]", "この相・化合物を削除します。ピークの帰属からも外れます。"],
   ["[data-phact=sync]", "このファイルのピークの帰属を、位置の近い他のファイルのピークにもそろえます。"],
