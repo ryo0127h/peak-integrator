@@ -451,7 +451,9 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
 .rcseg button { border: 0; border-radius: 0; padding: 3px 12px; background: #fff; font-size: 12.5px; cursor: pointer; }
 .rcseg button + button { border-left: 1px solid var(--line, #c9d2d9); }
 .rcseg button.on { background: #1f5f7a; color: #fff; font-weight: 600; }
-.rcseg[hidden] { display: none; }
+.rcpair { display: inline-flex; align-items: center; gap: 2px; margin-left: 12px; font-size: 12.5px; }
+.rcgap { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; } .rcgap input { width: 80px; padding: 2px 6px; }
+.rcgap[hidden] { display: none; }
 .cmp-sum { font-size: 13px; color: var(--muted); margin: 0; }
 
 .drop { position: fixed; inset: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); border: 3px dashed var(--accent);

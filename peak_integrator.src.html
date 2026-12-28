@@ -453,7 +453,9 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
 .rcseg button { border: 0; border-radius: 0; padding: 3px 12px; background: #fff; font-size: 12.5px; cursor: pointer; }
 .rcseg button + button { border-left: 1px solid var(--line, #c9d2d9); }
 .rcseg button.on { background: #1f5f7a; color: #fff; font-weight: 600; }
-.rcseg[hidden] { display: none; }
+.rcpair { display: inline-flex; align-items: center; gap: 2px; margin-left: 12px; font-size: 12.5px; }
+.rcgap { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; } .rcgap input { width: 80px; padding: 2px 6px; }
+.rcgap[hidden] { display: none; }
 .cmp-sum { font-size: 13px; color: var(--muted); margin: 0; }
 
 .drop { position: fixed; inset: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); border: 3px dashed var(--accent);
@@ -972,8 +974,8 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
         <label class="c"><input type="checkbox" id="rcBand" checked>ノイズの幅 (±2σ) を灰色で表示</label>
         <label class="c"><input type="checkbox" id="reconRaw">元の強度に戻して表示 (規格化で割った値を掛け直す)</label>
       </div>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t" id="rcT1">実測 (実線) と再構成 (黒の破線)</span><span class="seg rcseg" role="group" aria-label="並べ方" data-ovl="nmfRecon"><button type="button" data-v="1">ずらす</button><button type="button" data-v="0">重ねる</button></span><span class="savebar" data-target="nmfRecon" data-base="実測と再構成"></span></div><div id="nmfRecon" class="cplot"></div><div class="pfset" data-fig="p:nmfRecon"></div></div>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t" id="rcT2">差スペクトル (実測 − 再構成)。点線がそれぞれの 0</span><span class="seg rcseg" role="group" aria-label="並べ方" data-ovl="nmfResid"><button type="button" data-v="1">ずらす</button><button type="button" data-v="0">重ねる</button></span><span class="savebar" data-target="nmfResid" data-base="実測と再構成の差スペクトル"></span></div><div id="nmfResid" class="cplot"></div><div class="pfset" data-fig="p:nmfResid"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t" id="rcT1">実測 (実線) と再構成 (黒の破線)</span><span class="rcpair">実測と再構成を<span class="seg rcseg" role="group" aria-label="実測と再構成の並べ方" id="rcPair"><button type="button" data-v="overlay">重ねる</button><button type="button" data-v="shift">ずらす</button></span><label class="rcgap">間隔<input type="number" id="rcGap" step="any" min="0" placeholder="自動"></label></span><span class="savebar" data-target="nmfRecon" data-base="実測と再構成"></span></div><div id="nmfRecon" class="cplot"></div><div class="pfset" data-fig="p:nmfRecon"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t" id="rcT2">差スペクトル (実測 − 再構成)。点線がそれぞれの 0</span><span class="savebar" data-target="nmfResid" data-base="実測と再構成の差スペクトル"></span></div><div id="nmfResid" class="cplot"></div><div class="pfset" data-fig="p:nmfResid"></div></div>
       <p class="hint">表の行を押すと、その条件だけを大きく表示します。</p>
       <div class="tblwrap"><table id="reconTbl" class="rctbl"></table></div>
       <details class="rcread"><summary>差スペクトルの読み方</summary>
@@ -3874,7 +3876,7 @@ document.addEventListener("click", e => {
 // and each spectrum's content W, which read as phases / compounds and their amounts. Names typed by the user belong to these.
 // tr: the peak graphs (grouped by component or by assigned phase, which quantity, joined by lines);
 // tfigs: each of those graphs' own settings, keyed "c<component index>" or "p<phase id>" ("p0" = not assigned)
-const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], compPh: [], phArea: true, reconRaw: false, rcSel: "all", rcBand: true, conc: "frac",
+const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], compPh: [], phArea: true, reconRaw: false, rcSel: "all", rcBand: true, rcPair: "overlay", rcGap: NaN, conc: "frac",
   tr: { by: "comp", qty: "area", line: true }, tfigs: {} });
 S.svd = svdDefaults();
 // a (pure, NMF) component's display name: what the user typed (e.g. "product1"), else "成分 1"
@@ -4465,18 +4467,25 @@ function renderRecon(R, N, o) {
     (worst >= 0 && G[worst].s !== "ok" ? `<br>差がいちばん大きいのは <b>${labels[worst]}</b> (ノイズの ${sig(RC.stat[worst].rmsSig, 2)} 倍、最大の差は ${sig(RC.stat[worst].maxAt, 4)} 付近)。下の差スペクトルで、ピークの形・S 字形・うねりのどれが残っているかを見てください (「差スペクトルの読み方」)。` : "");
   const lab = kv(preKeys, R.curves.map(c => specLabel(c.sp, "cond"))), col = kv(preKeys, preCol);
   const ovOn = id => pfigOf(id).offset !== false;
-  for (const id of ["nmfRecon", "nmfResid"]) {
-    const g = document.querySelector(`[data-ovl="${id}"]`); g.hidden = si >= 0;
-    g.querySelectorAll("button").forEach(b => { const on = (b.dataset.v === "1") === ovOn(id); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
-  }
+  // measured and reconstruction of the same sample: on top of each other, or the reconstruction raised by a gap
+  const shift = S.svd.rcPair === "shift", gapIn = $("rcGap");
+  $("rcPair").querySelectorAll("button").forEach(b => { const on = b.dataset.v === (shift ? "shift" : "overlay"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+  gapIn.closest(".rcgap").hidden = !shift;
+  const autoGap = i => { const a = RC.meas[i]; return 0.3 * ((arrMax(a) - arrMin(a)) || 1); };
+  const gapOf = i => !shift ? 0 : Number.isFinite(S.svd.rcGap) ? S.svd.rcGap : autoGap(i);
+  if (document.activeElement !== gapIn) gapIn.value = Number.isFinite(S.svd.rcGap) ? S.svd.rcGap : "";
+  gapIn.placeholder = `自動 (${sig(autoGap(si >= 0 ? si : 0), 2)})`;
   if (si < 0) {
     const o1 = ovOn("nmfRecon"), o2 = ovOn("nmfResid");
-    $("rcT1").textContent = `実測 (実線) と再構成 (黒の破線)${o1 ? "" : "。重ねて表示"}`; $("rcT2").textContent = `差スペクトル (実測 − 再構成)。${o2 ? "点線がそれぞれの 0" : "重ねて表示"}${band ? "、灰色の帯がノイズの幅 ±2σ" : ""}`;
+    $("rcT1").textContent = `実測 (実線) と再構成 (黒の破線)${shift ? "。再構成を上にずらして表示" : ""}${o1 ? "" : "。条件どうしは重ねて表示"}`; $("rcT2").textContent = `差スペクトル (実測 − 再構成)。${o2 ? "点線がそれぞれの 0" : "重ねて表示"}${band ? "、灰色の帯がノイズの幅 ±2σ" : ""}`;
     const rT = [];
     R.curves.forEach((c, i) => {
+      const g = gapOf(i);
+      // invisible helper first: it gives this sample's pair its full height, so stacked samples do not run into each other
+      if (g) rT.push({ key: preKeys[i], x: [R.xs[0], R.xs[R.n - 1]], y: [Math.min(arrMin(RC.meas[i]), arrMin(RC.rec[i]) + g), Math.max(arrMax(RC.meas[i]), arrMax(RC.rec[i]) + g)], mode: "lines", type: "scatter", visible: false, showlegend: false, hoverinfo: "skip" });
       rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.meas[i]), customdata: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.4, color: preCol[i] },
         hovertemplate: `${labels[i]} 実測<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
-      rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i]), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 1.1, color: "#000000", dash: "dash" },
+      rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i], v => v + g), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 1.1, color: "#000000", dash: "dash" },
         hovertemplate: `${labels[i]} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
     });
     rT.push({ x: [null], y: [null], mode: "lines", type: "scatter", name: "再構成 (成分スペクトル × 含有率)", line: { width: 1.1, color: "#000000", dash: "dash" }, noRange: true, hoverinfo: "skip" });
@@ -4495,16 +4504,17 @@ function renderRecon(R, N, o) {
     drawPfig({ id: "nmfResid", traces: dT, labels: lab, colors: col, xDef: xlabelOf(kind), yDef: o2 ? `実測 − 再構成 (${yU})、ずらして表示` : `実測 − 再構成 (${yU})`, kind: "spec", rev, stack: true });
   } else {
     const i = si, sc = raw ? R.nf[i] || 1 : 1, L = labels[i];
-    $("rcT1").textContent = `${specLabel(R.curves[i].sp, "cond")}: 実測、再構成 (黒の破線)、成分ごとの寄与 (細線)`;
+    const g = gapOf(i);
+    $("rcT1").textContent = `${specLabel(R.curves[i].sp, "cond")}: 実測、再構成 (黒の破線)、成分ごとの寄与 (細線)${g ? "。再構成と寄与を上にずらして表示" : ""}`;
     $("rcT2").textContent = `${specLabel(R.curves[i].sp, "cond")}: 差スペクトル (実測 − 再構成)${band ? "。灰色の帯がノイズの幅 ±2σ" : ""}`;
     const cl = {}, cc = {};
     const rT = [{ key: "meas", x: R.xs, y: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: "実測", line: { width: 1.6, color: preCol[i] }, hovertemplate: `${L} 実測<br>%{x:.5g}: %{y:.4g}<extra></extra>` },
-      { key: "rec", x: R.xs, y: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: "再構成 (合計)", line: { width: 1.3, color: "#000000", dash: "dash" }, hovertemplate: `${L} 再構成<br>%{x:.5g}: %{y:.4g}<extra></extra>` }];
+      { key: "rec", x: R.xs, y: Array.from(RC.rec[i], v => v + g), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: "再構成 (合計)", line: { width: 1.3, color: "#000000", dash: "dash" }, hovertemplate: `${L} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` }];
     cl.meas = "実測"; cc.meas = preCol[i]; cl.rec = "再構成 (合計)"; cc.rec = "#000000";
     for (let j = 0; j < N.k; j++) {
       const k = `c${j}`, nm = `${compName(j)} の寄与`, w = N.W[i][j];
-      rT.push({ key: k, x: R.xs, y: Array.from(N.H[j], h => w * h * sc), mode: "lines", type: "scatter", name: esc(nm), line: { width: 1, color: PALETTE[j % PALETTE.length] },
-        hovertemplate: `${esc(nm)}<br>%{x:.5g}: %{y:.4g}<extra></extra>` });
+      rT.push({ key: k, x: R.xs, y: Array.from(N.H[j], h => w * h * sc + g), customdata: Array.from(N.H[j], h => w * h * sc), mode: "lines", type: "scatter", name: esc(nm), line: { width: 1, color: PALETTE[j % PALETTE.length] },
+        hovertemplate: `${esc(nm)}<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
       cl[k] = nm; cc[k] = PALETTE[j % PALETTE.length];
     }
     drawPfig({ id: "nmfRecon", traces: rT, labels: cl, colors: cc, xDef: xlabelOf(kind), yDef: yU, kind: "spec", rev });
@@ -4713,10 +4723,8 @@ $("rcBand").addEventListener("change", e => { S.svd.rcBand = e.target.checked; r
 $("rcSel").addEventListener("change", e => { S.svd.rcSel = e.target.value; renderSvd(); });
 $("reconTbl").addEventListener("click", e => { const tr = e.target.closest("tr[data-rcsel]"); if (!tr) return; S.svd.rcSel = S.svd.rcSel === tr.dataset.rcsel ? "all" : tr.dataset.rcsel; renderSvd(); });
 $("rcKBtn").addEventListener("click", runReconK);
-document.querySelectorAll("[data-ovl]").forEach(g => g.addEventListener("click", e => {
-  const b = e.target.closest("button[data-v]"); if (!b) return;
-  const f = pfigOf(g.dataset.ovl); f.offset = b.dataset.v === "1"; f.yAuto = true; renderSvd();
-}));
+$("rcPair").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; S.svd.rcPair = b.dataset.v; pfigOf("nmfRecon").yAuto = true; renderSvd(); });
+$("rcGap").addEventListener("change", e => { const v = e.target.value.trim(); S.svd.rcGap = v === "" || !(+v >= 0) ? NaN : +v; pfigOf("nmfRecon").yAuto = true; renderSvd(); });
 let svdNameTimer = 0;
 $("svdComps").addEventListener("input", e => {
   const t = e.target.closest("[data-svdname]");
@@ -5482,7 +5490,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     align: SVD_ALIGN.some(([v]) => v === sv.align) ? sv.align : "none", norm: SVD_NORM.some(([v]) => v === sv.norm) ? sv.norm : "none", conc: sv.conc === "abs" ? "abs" : "frac",
     dn: SVD_DN.some(([v]) => v === sv.dn) ? sv.dn : "none", sgW: sv.sgW != null && Number.isFinite(+sv.sgW) && +sv.sgW >= 3 ? Math.min(201, Math.round(+sv.sgW)) | 1 : NaN, sgP: +sv.sgP === 3 ? 3 : 2,
     names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [],
-    compPh: Array.isArray(sv.compPh) ? sv.compPh.slice(0, 60).map(v => (v === null || v === "" || !Number.isFinite(+v) ? null : +v)) : [], phArea: sv.phArea !== false, reconRaw: sv.reconRaw === true, rcSel: typeof sv.rcSel === "string" ? sv.rcSel : "all", rcBand: sv.rcBand !== false,
+    compPh: Array.isArray(sv.compPh) ? sv.compPh.slice(0, 60).map(v => (v === null || v === "" || !Number.isFinite(+v) ? null : +v)) : [], phArea: sv.phArea !== false, reconRaw: sv.reconRaw === true, rcSel: typeof sv.rcSel === "string" ? sv.rcSel : "all", rcBand: sv.rcBand !== false, rcPair: sv.rcPair === "shift" ? "shift" : "overlay", rcGap: Number.isFinite(+sv.rcGap) && sv.rcGap !== null && sv.rcGap !== "" && +sv.rcGap >= 0 ? +sv.rcGap : NaN,
     tr: { by: sv.tr?.by === "phase" ? "phase" : "comp", qty: SVD_TQ.some(([v]) => v === sv.tr?.qty) ? sv.tr.qty : "area", line: sv.tr?.line !== false },
     tfigs: Object.fromEntries(Object.entries(sv.tfigs && typeof sv.tfigs === "object" ? sv.tfigs : {}).filter(([k]) => /^[cp]\d+$/.test(k)).map(([k, o]) => [k, { ...reviveTrend(o), key: k }])) };
   $("svdSet").dataset.sig = ""; $("svdComps").dataset.sig = ""; $("svdTrends").dataset.sig = "";
@@ -6035,8 +6043,9 @@ const TIP_SEL = [
   ["[data-svdcph]", "この成分がどの相・化合物かを選びます。同じ相を選んだ成分は「相ごとの含有率」のグラフで 1 本に合計されます。"],
   ["#rcSel", "すべての条件を縦にずらして表示するか、1 つの条件だけを大きく表示するかを選びます。1 つだけのときは、成分ごとの寄与 (含有量 × 成分スペクトル) も細線で描きます。"],
   ["#rcBand", "差スペクトルに、ノイズの幅 (±2σ) を灰色の帯で重ねます。差がこの帯の中に収まっていれば、ノイズ程度です。"],
-  ["[data-ovl] [data-v='1']", "スペクトルを縦にずらして並べます。条件ごとに見比べやすくなります。"],
-  ["[data-ovl] [data-v='0']", "スペクトルをずらさずに重ねます。強度の大きさをそのまま比べられます。下の「並べ方」でも同じ切り替えができます。"],
+  ["#rcPair [data-v='overlay']", "同じ試料の実測と再構成を、ずらさずに重ねます。ぴったり重なっていれば、よく再現できています。"],
+  ["#rcPair [data-v='shift']", "同じ試料の再構成を、実測の少し上にずらして描きます。2 本の形を別々に見比べられます。試料どうしの並べ方は変わりません。"],
+  ["#rcGap", "実測と再構成の間隔 (縦軸の単位) です。空欄なら、その試料の高さの 30 % ずらします。"],
   ["#rcKBtn", "純粋成分の数を 1 から順に変えて NMF をやり直し、差の大きさを表で比べます。成分の数が足りているかを確かめられます。"],
   ["#reconRaw", "縦軸を、規格化する前の強度 (元の測定値の大きさ) に戻して表示します。前処理の背景除去とずれ補正はそのままです。"],
   ["#phAreaOn", "各ファイルで、帰属したピークの面積を相ごとに合計し、その割合を破線で重ねます。NMF とは別の方法なので、照らし合わせに使えます。"],
