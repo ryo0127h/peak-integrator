@@ -249,7 +249,7 @@
         <div><dt>フィット面積の合計</dt><dd id="sSum">—</dd></div>
         <div><dt>実測 − ベースラインの積分</dt><dd id="sInt">—</dd></div>
       </dl>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">フィット結果</span><span class="savebar" data-target="plot" data-base="fit"></span></div><div id="plot"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">フィット結果</span><span class="savebar" data-target="plot" data-base="fit"></span></div><div id="plot"></div><div class="pfset" id="plotSet" data-fig="p:plot"></div></div>
       <div class="tblhead">
         <h2>ピーク面積</h2>
         <div class="btns">
@@ -430,7 +430,7 @@
     <div class="svdstep" id="svdS2">
       <h3><span class="stepno">2</span>前処理 (背景・横軸のずれ・強度)</h3>
       <div id="svdPre"></div>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">前処理後のスペクトル (縦にずらして表示。ピークの位置がそろっているか確かめます)</span><span class="savebar" data-target="svdPrePlot" data-base="前処理後のスペクトル"></span></div><div id="svdPrePlot" class="cplot"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">前処理後のスペクトル (縦にずらして表示。ピークの位置がそろっているか確かめます)</span><span class="savebar" data-target="svdPrePlot" data-base="前処理後のスペクトル"></span></div><div id="svdPrePlot" class="cplot"></div><div class="pfset" data-fig="p:svdPrePlot"></div></div>
       <p class="cmp-sum" id="svdPreSum"></p>
     </div>
 
@@ -438,15 +438,15 @@
       <h3><span class="stepno">3</span>成分の数を決める (SVD)</h3>
       <div class="svdk">
         <div class="svdk-card" id="svdKCard"></div>
-        <div class="plotbox svdk-plot"><div class="figbar"><span class="figbar-t">特異値 (大きい順、縦軸は対数)</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div></div>
+        <div class="plotbox svdk-plot"><div class="figbar"><span class="figbar-t">特異値 (大きい順、縦軸は対数)</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div><div class="pfset" data-fig="p:svdScree"></div></div>
       </div>
       <p class="cmp-sum" id="svdSum"></p>
       <div class="svdgraphs">
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">類似度マップ (特異成分 1・2 のスコア。近いほど似たスペクトル)</span><span class="savebar" data-target="svdMap" data-base="類似度マップ"></span></div><div id="svdMap" class="cplot"></div></div>
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコアの変化 (条件に対して)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">類似度マップ (特異成分 1・2 のスコア。近いほど似たスペクトル)</span><span class="savebar" data-target="svdMap" data-base="類似度マップ"></span></div><div id="svdMap" class="cplot"></div><div class="pfset" data-fig="p:svdMap"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコアの変化 (条件に対して)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div><div class="pfset" data-fig="p:svdScore"></div></div>
       </div>
       <details class="sub"><summary>特異成分のスペクトルと数値の表 (特異値・寄与率・IND・残差)</summary>
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">特異成分のスペクトル (縦にずらして表示。負の値を含む数学的な成分です)</span><span class="savebar" data-target="svdComp" data-base="特異成分"></span></div><div id="svdComp" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">特異成分のスペクトル (縦にずらして表示。負の値を含む数学的な成分です)</span><span class="savebar" data-target="svdComp" data-base="特異成分"></span></div><div id="svdComp" class="cplot"></div><div class="pfset" data-fig="p:svdComp"></div></div>
         <div class="tblwrap"><table id="svdTbl"></table></div></details>
     </div>
 
@@ -455,8 +455,8 @@
       <div id="nmfSet"></div>
       <div id="svdComps"></div>
       <div class="svdgraphs">
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">純粋成分のスペクトル (縦にずらして表示。最大 = 1)</span><span class="savebar" data-target="nmfSpec" data-base="純粋成分のスペクトル"></span></div><div id="nmfSpec" class="cplot"></div></div>
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">含有率 (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="nmfConc" data-base="含有率"></span></div><div id="nmfConc" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">純粋成分のスペクトル (縦にずらして表示。最大 = 1)</span><span class="savebar" data-target="nmfSpec" data-base="純粋成分のスペクトル"></span></div><div id="nmfSpec" class="cplot"></div><div class="pfset" data-fig="p:nmfSpec"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">含有率 (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="nmfConc" data-base="含有率"></span></div><div id="nmfConc" class="cplot"></div><div class="pfset" data-fig="p:nmfConc"></div></div>
       </div>
       <p class="cmp-sum" id="nmfSum"></p>
     </div>

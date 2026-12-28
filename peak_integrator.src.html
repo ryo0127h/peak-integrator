@@ -146,6 +146,10 @@ textarea#axPts { width: 100%; font: inherit; font-family: var(--font-num); font-
 .figquick { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: end; }
 .figquick .f { flex: 0 1 240px; }
 .figquick .gapq { flex: 0 1 170px; }
+.figquick .phq { flex: 0 1 130px; }
+.pfset { margin-top: 6px; display: grid; gap: 6px; }
+.pfset:empty { display: none; }
+.figquick .ordq { display: inline-flex; gap: 6px; }
 .figquick .gapq.dim input { color: var(--muted); }
 .figsamples legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
@@ -713,7 +717,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
         <div><dt>フィット面積の合計</dt><dd id="sSum">—</dd></div>
         <div><dt>実測 − ベースラインの積分</dt><dd id="sInt">—</dd></div>
       </dl>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">フィット結果</span><span class="savebar" data-target="plot" data-base="fit"></span></div><div id="plot"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">フィット結果</span><span class="savebar" data-target="plot" data-base="fit"></span></div><div id="plot"></div><div class="pfset" id="plotSet" data-fig="p:plot"></div></div>
       <div class="tblhead">
         <h2>ピーク面積</h2>
         <div class="btns">
@@ -894,7 +898,7 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
     <div class="svdstep" id="svdS2">
       <h3><span class="stepno">2</span>前処理 (背景・横軸のずれ・強度)</h3>
       <div id="svdPre"></div>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">前処理後のスペクトル (縦にずらして表示。ピークの位置がそろっているか確かめます)</span><span class="savebar" data-target="svdPrePlot" data-base="前処理後のスペクトル"></span></div><div id="svdPrePlot" class="cplot"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">前処理後のスペクトル (縦にずらして表示。ピークの位置がそろっているか確かめます)</span><span class="savebar" data-target="svdPrePlot" data-base="前処理後のスペクトル"></span></div><div id="svdPrePlot" class="cplot"></div><div class="pfset" data-fig="p:svdPrePlot"></div></div>
       <p class="cmp-sum" id="svdPreSum"></p>
     </div>
 
@@ -902,15 +906,15 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
       <h3><span class="stepno">3</span>成分の数を決める (SVD)</h3>
       <div class="svdk">
         <div class="svdk-card" id="svdKCard"></div>
-        <div class="plotbox svdk-plot"><div class="figbar"><span class="figbar-t">特異値 (大きい順、縦軸は対数)</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div></div>
+        <div class="plotbox svdk-plot"><div class="figbar"><span class="figbar-t">特異値 (大きい順、縦軸は対数)</span><span class="savebar" data-target="svdScree" data-base="特異値"></span></div><div id="svdScree" class="cplot"></div><div class="pfset" data-fig="p:svdScree"></div></div>
       </div>
       <p class="cmp-sum" id="svdSum"></p>
       <div class="svdgraphs">
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">類似度マップ (特異成分 1・2 のスコア。近いほど似たスペクトル)</span><span class="savebar" data-target="svdMap" data-base="類似度マップ"></span></div><div id="svdMap" class="cplot"></div></div>
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコアの変化 (条件に対して)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">類似度マップ (特異成分 1・2 のスコア。近いほど似たスペクトル)</span><span class="savebar" data-target="svdMap" data-base="類似度マップ"></span></div><div id="svdMap" class="cplot"></div><div class="pfset" data-fig="p:svdMap"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">スコアの変化 (条件に対して)</span><span class="savebar" data-target="svdScore" data-base="スコア"></span></div><div id="svdScore" class="cplot"></div><div class="pfset" data-fig="p:svdScore"></div></div>
       </div>
       <details class="sub"><summary>特異成分のスペクトルと数値の表 (特異値・寄与率・IND・残差)</summary>
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">特異成分のスペクトル (縦にずらして表示。負の値を含む数学的な成分です)</span><span class="savebar" data-target="svdComp" data-base="特異成分"></span></div><div id="svdComp" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">特異成分のスペクトル (縦にずらして表示。負の値を含む数学的な成分です)</span><span class="savebar" data-target="svdComp" data-base="特異成分"></span></div><div id="svdComp" class="cplot"></div><div class="pfset" data-fig="p:svdComp"></div></div>
         <div class="tblwrap"><table id="svdTbl"></table></div></details>
     </div>
 
@@ -919,8 +923,8 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
       <div id="nmfSet"></div>
       <div id="svdComps"></div>
       <div class="svdgraphs">
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">純粋成分のスペクトル (縦にずらして表示。最大 = 1)</span><span class="savebar" data-target="nmfSpec" data-base="純粋成分のスペクトル"></span></div><div id="nmfSpec" class="cplot"></div></div>
-        <div class="plotbox"><div class="figbar"><span class="figbar-t">含有率 (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="nmfConc" data-base="含有率"></span></div><div id="nmfConc" class="cplot"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">純粋成分のスペクトル (縦にずらして表示。最大 = 1)</span><span class="savebar" data-target="nmfSpec" data-base="純粋成分のスペクトル"></span></div><div id="nmfSpec" class="cplot"></div><div class="pfset" data-fig="p:nmfSpec"></div></div>
+        <div class="plotbox"><div class="figbar"><span class="figbar-t">含有率 (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="nmfConc" data-base="含有率"></span></div><div id="nmfConc" class="cplot"></div><div class="pfset" data-fig="p:nmfConc"></div></div>
       </div>
       <p class="cmp-sum" id="nmfSum"></p>
     </div>
@@ -1824,15 +1828,19 @@ function renderSpec({ skipTable = false } = {}) {
       const i = Math.min(x.length - 1, lowerBound(x, p.c));
       return { x: p.c, y: F ? base[i] + p.h : base[i] + Math.max(ys[i], 0), phases: phasesOfPeak(sp, p.id), label: esc(peakLabel(sp, p.id)) };
     });
-    drawPhaseMarks(marks, (arrMax(y) - arrMin(y)) || 1, traces, phShapes, 10);
+    const pf = pfigOf("plot"), sc = Number.isFinite(pf.phScale) && pf.phScale > 0 ? pf.phScale : 1;
+    drawPhaseMarks(marks, PH_GEOM(((arrMax(y) - arrMin(y)) || 1) / 3, sc), traces, phShapes, Number.isFinite(pf.phSize) ? pf.phSize : 10);
   }
-  Plotly.react("plot", traces, {
-    ...layout, margin: { l: 64, r: 12, t: 10, b: 44 }, hovermode: "x", dragmode: "zoom", uirevision: sp.id, annotations: ann, shapes: phShapes,
-    legend: { orientation: "h", x: 1, xanchor: "right", y: 1.02, yanchor: "bottom", font: { size: 11 } },
-    xaxis: { ...ax, title: { text: xlabelOf(sp.kind) }, autorange: st.revx ? "reversed" : true, anchor: "y2" },
-    yaxis: { ...ax, domain: F ? [0.27, 1] : [0, 1], title: { text: "Intensity" } },
-    yaxis2: { ...ax, domain: [0, 0.2], title: { text: "残差" }, visible: !!F },
-  }, PCFG).then(gd => {
+  // legend keys: the graph's settings (names, order) follow these
+  const KEYS = { data: "data", baseline: "baseline", fit: "fit", 初期ピーク: "init" };
+  for (const t of traces) { if (KEYS[t.name]) t.key = KEYS[t.name]; else if (String(t.name || "").startsWith("基準 (=1)")) t.key = "ref"; }
+  const keyed = traces.filter(t => t.key), labs = Object.fromEntries(keyed.map(t => [t.key, t.key === "ref" ? "基準ピーク (=1)" : t.key === "init" ? "初期ピーク" : t.name]));
+  const cols = Object.fromEntries(keyed.map(t => [t.key, t.line?.color || (typeof t.marker?.color === "string" ? t.marker.color : accent)]));
+  const T = figText(pfigOf("plot"));
+  drawPfig({ id: "plot", traces, labels: labs, colors: cols, xDef: xlabelOf(sp.kind), yDef: "Intensity", kind: "spec", rev: st.revx, phase: S.showPhase && S.phases.length > 0,
+    xExtra: { anchor: "y2" }, yExtra: { domain: F ? [0.27, 1] : [0, 1] },
+    layout: { hovermode: "x", dragmode: "zoom", uirevision: sp.id, annotations: ann, shapes: phShapes,
+      yaxis2: { ...ovAxis("残差", NaN, NaN, NaN, false, pfigOf("plot").grid, () => {}, T), domain: [0, 0.2], visible: !!F } } }).then(gd => {
     if (gd._clickBound) return;
     gd._clickBound = true;
     gd.on("plotly_click", ev => { if ($("clickAdd").checked && !S.fitting && ev.points?.length) addPeakAt(ev.points[0].x); });
@@ -2136,6 +2144,19 @@ function renderTrend(qty, fitted, groups) {
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
   xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
+// the graphs without a card of their own (the file page and SVD steps 2–4) keep the same kind of settings, keyed by their plot id
+const pfigDefaults = () => ({ ...trendDefaults(), xDir: "auto", offset: true, gapMode: "pack", gap: NaN, stack: [], gaps: {}, phSize: NaN, phScale: NaN });
+S.pfigs = {};
+const pfigOf = id => S.pfigs[id] || (S.pfigs[id] = { ...pfigDefaults(), legendPos: id === "plot" ? "tr" : "right" });
+const pfigKey = f => Object.keys(S.pfigs).find(k => S.pfigs[k] === f);
+const isPfig = f => !!f && pfigKey(f) !== undefined;
+function revivePfig(v) {
+  v = v && typeof v === "object" ? v : {};
+  const numOr = x => (x === null || x === undefined || x === "" || !Number.isFinite(+x) ? NaN : +x);
+  return { ...pfigDefaults(), ...reviveTrend(v), xDir: ["auto", "normal", "reverse"].includes(v.xDir) ? v.xDir : "auto", offset: v.offset !== false,
+    gapMode: ["pack", "auto", "clear", "manual"].includes(v.gapMode) ? v.gapMode : "pack", gap: numOr(v.gap), stack: Array.isArray(v.stack) ? v.stack.map(String) : [],
+    gaps: v.gaps && typeof v.gaps === "object" ? v.gaps : {}, phSize: numOr(v.phSize), phScale: numOr(v.phScale) };
+}
 // a saved trend graph's settings (also used for the SVD page's peak graphs), with anything unknown put back to its default
 function reviveTrend(tf) {
   tf = tf && typeof tf === "object" ? tf : {};
@@ -2199,7 +2220,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({}), ti
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto",
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto", phSize: NaN, phScale: NaN,
   legendPos: "right", legendBy: "cond", names: {}, order: [], open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
@@ -2254,6 +2275,9 @@ const figQuickHTML = (f, isDiff) => `<div class="figquick">
       <label class="f gapq">曲線の間隔 (縦軸の単位)<input type="number" step="any" min="0" data-k="gap" value="${Number.isFinite(f.gap) ? f.gap : ""}" placeholder="例: 5000"></label>
       <label class="f">横軸の向き<select data-k="xDir">${X_DIRS.map(([v, l]) => `<option value="${v}" ${(f.xDir || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="c"><input type="checkbox" data-k="showPhase" ${f.showPhase ? "checked" : ""}>相・化合物の帰属 (点線と記号) を表示</label>
+      <label class="f phq">帰属の記号の大きさ (px)<input type="number" min="2" max="40" step="1" data-k="phSize" value="${Number.isFinite(f.phSize) ? f.phSize : ""}" placeholder="自動"></label>
+      <label class="f phq">点線の長さ (倍)<input type="number" min="0.1" max="10" step="0.1" data-k="phScale" value="${Number.isFinite(f.phScale) ? f.phScale : ""}" placeholder="1"></label>
+      <span class="ordq"><button type="button" data-sord="reverse" title="曲線を重ねる順を上下反転">⇅ 重ね順を反転</button><button type="button" data-ord="reverse" title="凡例の並び順を上下反転">⇅ 凡例を反転</button></span>
       ${isDiff ? `<label class="c"><input type="checkbox" data-k="showOpt" ${f.showOpt ? "checked" : ""}>k の最適化に使った範囲を色付けする</label>` : ""}</div>`;
 const figMoveHTML = (i, n) => `<span class="figmove"><button type="button" data-figact="up" ${i === 0 ? "disabled" : ""} title="このグラフを前へ" aria-label="このグラフを前へ">↑</button><button type="button" data-figact="down" ${i === n - 1 ? "disabled" : ""} title="このグラフを後ろへ" aria-label="このグラフを後ろへ">↓</button></span>`;
 const saveBarHTML = (target, base) => `<span class="savebar" data-target="${target}" data-base="${esc(base)}"></span>`;
@@ -2268,7 +2292,7 @@ function stackHTML(f, rows) {
   return `<fieldset class="stackset"><legend>重ねる順と、曲線ごとの間隔 (ずらして並べるとき)</legend>
         <div class="stack-list">${stackRows(rows, f.gaps) || '<span class="hint">表示するものがありません。</span>'}</div>
         <p class="hint">上の行ほどグラフの上に描きます。「下との間隔」はその曲線と 1 つ下の曲線の間隔 (縦軸の単位) で、空欄ならグラフの上で選んだ共通の間隔を使います。
-          <button type="button" class="linkish" data-sord="legend">凡例の並びに合わせる</button> <button type="button" class="linkish" data-sord="reset">元の順に戻す</button>
+          <button type="button" class="linkish" data-sord="reverse">上下を反転</button> <button type="button" class="linkish" data-sord="legend">凡例の並びに合わせる</button> <button type="button" class="linkish" data-sord="reset">元の順に戻す</button>
           <button type="button" class="linkish" data-sord="cleargaps">個別の間隔をすべて消す</button></p></fieldset>`;
 }
 // how far each curve is shifted up: the lowest curve stays put, and each one above it sits its own spacing (or the common one)
@@ -2317,7 +2341,7 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
       </div>
       ${isTrend ? "" : stackHTML(f, stackRowsData || [])}
       <fieldset><legend>凡例名と並び順</legend><div class="ov-names">${namesHTML}</div>
-        <p class="hint">↑↓ で凡例の並び順を変えられます。<button type="button" class="linkish" data-ord="reset">元の順に戻す</button></p></fieldset>
+        <p class="hint">↑↓ で凡例の並び順を変えられます。<button type="button" class="linkish" data-ord="reverse">上下を反転</button> <button type="button" class="linkish" data-ord="reset">元の順に戻す</button></p></fieldset>
       <p class="status figmsg" role="status"></p>
       <div class="btns"><button type="button" data-figact="reset">${isTrend ? "このグラフ" : "この図"}の設定を初期値に戻す</button></div>
       <p class="hint">「自動」のあいだは、データの範囲からきりのよい最小・最大・目盛り間隔 (1, 2, 2.5, 5 × 10ⁿ) を決めて入力欄に表示します。数値を書き換えるとその軸は手動になります。軸名と凡例名は空欄なら自動です。</p>`;
@@ -2392,7 +2416,8 @@ function renderFigure(f, i, all, fam = FIG_FAM.cmp) {
   const pad = 0.04 * ((y1 - y0) || 1), span0 = (y1 - y0) || 1;
   if (refs.length) y1 = Math.max(y1, ...refs.map(r => r.y + pad * 1.5));
   const phm = f.showPhase && S.phases.length ? phaseMarks(series, traces) : [];
-  if (phm.length) y1 = Math.max(y1, phaseTop(phm, span0) + pad);
+  const phSz = phSizeOf(f, figText(f)), phG = phm.length ? figPhGeom(f, step, series.length, span0, plotDiv, phSz) : null;
+  if (phm.length) y1 = Math.max(y1, phaseTop(phm, phG) + pad);
   // automatic axes take nice numbers from the data and show them in the form
   const nx = f.xAuto && niceAxis(x0, x1, 8, false), ny = f.yAuto && niceAxis(y0, y1, 6, true);
   if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step });
@@ -2409,7 +2434,7 @@ function renderFigure(f, i, all, fam = FIG_FAM.cmp) {
   const msg = card.querySelector(".figmsg"); msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0);
   const shapes = [], annotations = [];
   drawRefs(f, refs, Math.abs(x1 - x0) || 1, pad, T, traces, shapes, annotations, q);
-  if (phm.length) drawPhaseMarks(phm, span0, traces, shapes, Math.round(T.fs * 0.8));
+  if (phm.length) drawPhaseMarks(phm, phG, traces, shapes, phSz);
   const { layout } = plotBase();
   Plotly.react(plotDiv, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
     margin: T.margin, title: { text: esc(fam.title(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
@@ -2483,14 +2508,16 @@ function refMarks(series, traces, all) {
 // "s<n>" is a spectrum figure on the SVD page, "t:<key>" a component's peak graph on the SVD page (they live in #svdGraphs).
 const figOf = el => { const id = el.closest("[data-fig]")?.dataset.fig;
   if (id === "trend") return S.trendFig;
+  if (id?.startsWith("p:")) return pfigOf(id.slice(2));
   if (id?.startsWith("t:")) return svdTrendFig(id.slice(2));
   if (id?.startsWith("d")) return S.dfigs.find(f => `d${f.id}` === id);
   if (id?.startsWith("s")) return S.sfigs.find(f => `s${f.id}` === id);
   return S.figs.find(f => f.id === +id); };
 const isDfig = f => S.dfigs.includes(f);
 const isTfig = f => !!f && Object.values(S.svd.tfigs || {}).includes(f);
-const redrawFig = f => (f === S.trendFig ? renderCompare() : isDfig(f) ? renderDiff() : isSfig(f) || isTfig(f) ? renderSvd() : renderFigures(sortedSpecs()));
-const onGraphs = (type, fn, capture) => ["cmpGraphs", "diffGraphs", "svdGraphs"].forEach(id => $(id).addEventListener(type, fn, capture));
+const redrawFig = f => (isPfig(f) ? (pfigKey(f) === "plot" ? renderSpec({ skipTable: true }) : renderSvd()) : f === S.trendFig ? renderCompare() : isDfig(f) ? renderDiff() : isSfig(f) || isTfig(f) ? renderSvd() : renderFigures(sortedSpecs()));
+// viewSvd holds svdGraphs (steps 6–7) and the graphs of steps 2–4; the file page holds its own graph's settings
+const onGraphs = (type, fn, capture) => ["cmpGraphs", "diffGraphs", "viewSvd", "plotSet"].forEach(id => $(id).addEventListener(type, fn, capture));
 $("figAdd").addEventListener("click", () => {
   S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true });
   renderFigures(sortedSpecs());
@@ -2526,7 +2553,11 @@ onGraphs("change", e => {
     if (FIG_BOOL.includes(k) || k === "zero" || k === "showOpt") { f[k] = t.checked; t.blur(); }
     else if (k === "stackMode") { f.offset = t.value !== "none"; if (f.offset) f.gapMode = t.value; f.yAuto = true; t.blur(); }
     else if (k === "gap") { const v = parseFloat(t.value); f.gap = v >= 0 ? v : NaN; t.value = Number.isFinite(f.gap) ? f.gap : ""; if (Number.isFinite(f.gap)) { f.offset = true; f.gapMode = "manual"; } f.yAuto = true; }
-    else if (FIG_SIZE.includes(k)) {
+    else if (k === "phSize" || k === "phScale") {
+      const v = parseFloat(t.value);
+      f[k] = k === "phSize" ? (v >= 2 && v <= 40 ? v : NaN) : v > 0 && v <= 10 ? v : NaN;
+      t.value = Number.isFinite(f[k]) ? f[k] : ""; f.yAuto = true;
+    } else if (FIG_SIZE.includes(k)) {
       const v = parseFloat(t.value);
       f[k] = k === "fontSize" ? (v >= 6 && v <= 48 ? v : 12) : v >= 100 && v <= 6000 ? v : NaN;
       t.value = Number.isFinite(f[k]) ? f[k] : "";
@@ -2536,9 +2567,9 @@ onGraphs("change", e => {
   redrawFig(f);
 });
 onGraphs("toggle", e => { const f = e.target.matches?.("details") && figOf(e.target); if (f) f.open = e.target.open; }, true);
-const cardOf = f => (f === S.trendFig ? $("trendCard") : isTfig(f) ? document.querySelector(`[data-fig="t:${CSS.escape(f.key)}"]`)
+const cardOf = f => (isPfig(f) ? document.querySelector(`[data-fig="p:${CSS.escape(pfigKey(f))}"]`) : f === S.trendFig ? $("trendCard") : isTfig(f) ? document.querySelector(`[data-fig="t:${CSS.escape(f.key)}"]`)
   : document.querySelector(`[data-fig="${isDfig(f) ? "d" : isSfig(f) ? "s" : ""}${f.id}"]`));
-const rebuildCards = f => { (f === S.trendFig ? $("trendSet") : isTfig(f) ? $("svdTrends") : isDfig(f) ? $("dfList") : isSfig(f) ? $("sfList") : $("figList")).dataset.sig = ""; };
+const rebuildCards = f => { if (isPfig(f)) { const c = cardOf(f); if (c) c.dataset.sig = ""; return; } (f === S.trendFig ? $("trendSet") : isTfig(f) ? $("svdTrends") : isDfig(f) ? $("dfList") : isSfig(f) ? $("sfList") : $("figList")).dataset.sig = ""; };
 // legend order: ↑↓ move a row; the order covers the rows shown now, keys not shown keep their place after them
 // stacking order (data-sord) works the same way on its own list
 onGraphs("click", e => {
@@ -2546,9 +2577,12 @@ onGraphs("click", e => {
   if (!f) return;
   e.preventDefault(); // the buttons sit inside <label>s
   const stack = b.hasAttribute("data-sord"), field = stack ? "stack" : "order", act = stack ? b.dataset.sord : b.dataset.ord, attr = stack ? "data-sord" : "data-ord";
-  const box = b.closest("fieldset").querySelector(stack ? ".stack-list" : ".ov-names");
+  // the buttons above the graph are outside the settings panel: use the card's own lists
+  const box = b.closest("fieldset")?.querySelector(stack ? ".stack-list" : ".ov-names") || cardOf(f)?.querySelector(stack ? ".stack-list" : ".ov-names");
+  if (!box) return;
   const keys = [...box.querySelectorAll(stack ? "[data-srow]" : "[data-row]")].map(r => (stack ? r.dataset.srow : r.dataset.row));
   if (act === "reset") f[field] = [];
+  else if (act === "reverse") f[field] = [...keys.reverse(), ...(f[field] || []).filter(k => !keys.includes(String(k)))];
   else if (act === "legend") f.stack = byOrder(f.order, keys).map(String);
   else if (act === "cleargaps") f.gaps = {};
   else {
@@ -2566,6 +2600,10 @@ onGraphs("click", e => {
   const b = e.target.closest("[data-figact]"), f = b && figOf(b);
   if (!f) return;
   const act = b.dataset.figact;
+  if (isPfig(f)) {
+    if (act === "reset") { Object.assign(f, { ...pfigDefaults(), title: f.title, open: true }); rebuildCards(f); redrawFig(f); }
+    return;
+  }
   if (f === S.trendFig) {
     if (act === "reset") { S.trendFig = { ...trendDefaults(), title: f.title, open: true }; $("trendSet").dataset.sig = ""; renderCompare(); }
     return;
@@ -2841,7 +2879,8 @@ function renderDiffFigure(f, i, all) {
   const pad = 0.04 * ((y1 - y0) || 1), span0 = (y1 - y0) || 1;
   if (refs.length) y1 = Math.max(y1, ...refs.map(r => r.y + pad * 1.5));
   const phm = f.showPhase && S.phases.length && spIdx.length ? phaseMarks(spIdx.map(k => series[k]), spIdx.map(k => traces[k])) : [];
-  if (phm.length) y1 = Math.max(y1, phaseTop(phm, span0) + pad);
+  const phSz = phSizeOf(f, figText(f)), phG = phm.length ? figPhGeom(f, step, series.length, span0, plotDiv, phSz) : null;
+  if (phm.length) y1 = Math.max(y1, phaseTop(phm, phG) + pad);
   const nx = f.xAuto && niceAxis(x0, x1, 8, false), ny = f.yAuto && niceAxis(y0, y1, 6, false);
   if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step });
   if (ny) Object.assign(f, { yMin: ny.min, yMax: ny.max, yStep: ny.step });
@@ -2871,7 +2910,7 @@ function renderDiffFigure(f, i, all) {
     }
   }
   drawRefs(f, refs, Math.abs(x1 - x0) || 1, pad, T, traces, shapes, annotations, q);
-  if (phm.length) drawPhaseMarks(phm, span0, traces, shapes, Math.round(T.fs * 0.8));
+  if (phm.length) drawPhaseMarks(phm, phG, traces, shapes, phSz);
   const { layout } = plotBase();
   Plotly.react(plotDiv, traces, { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
     margin: T.margin, title: { text: esc(dfigTitle(f, i)), font: { size: T.title, color: "#18222b" }, x: 0.02 },
@@ -2965,7 +3004,7 @@ function fillSaveBars(root = document) {
     bar.dataset.ready = "1";
     bar.innerHTML = `<select class="imgfmt" aria-label="画像の形式">${IMG_FORMATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
       <select class="imgscale" aria-label="解像度">${IMG_SCALES.map(([v, l]) => `<option value="${v}" ${v === 2 ? "selected" : ""}>${l}</option>`).join("")}</select>
-      <button type="button" class="imgsave">画像を保存</button>`;
+      <button type="button" class="imgcopy">画像をコピー</button><button type="button" class="imgsave">画像を保存</button>`;
   });
 }
 function dataUrlToBlob(url) {
@@ -2977,7 +3016,31 @@ const toastSay = msg => { $("undoBtn").hidden = true; showToast(msg); };
 async function exportPlot(target, base, fmt, scale) {
   const gd = $(target);
   if (!gd || gd.hidden || !gd.data?.length || !gd._fullLayout) { toastSay("保存できるグラフがありません。先にグラフを表示してください。"); return; }
-  const f = gd.closest("[data-fig]") ? figOf(gd) : null, { w, h, k } = exportGeometry(f, gd._fullLayout.width, gd._fullLayout.height);
+  const { lay, w, h, k } = exportLayout(gd);
+  const name = `${(base || "graph").replace(/[\\/:*?"<>|]+/g, "_")}_${fmtDate(new Date()).replace(/[: ]/g, "-")}.${fmt === "jpeg" ? "jpg" : fmt}`;
+  try {
+    await saveFile(name, async () => {
+      const url = await Plotly.toImage({ data: gd.data, layout: lay }, { format: fmt, width: w, height: h, scale: fmt === "svg" ? 1 : k * scale });
+      return fmt === "svg" && k !== 1 ? scaleSvg(url, k) : dataUrlToBlob(url);
+    }, "", toastSay);
+  } catch { toastSay("画像を作れませんでした。"); }
+}
+// copy a graph to the clipboard as a PNG (same look and size as a saved image), ready to paste into Word, PowerPoint, Slack…
+async function copyPlot(target, scale) {
+  const gd = $(target);
+  if (!gd || gd.hidden || !gd.data?.length || !gd._fullLayout) { toastSay("コピーできるグラフがありません。先にグラフを表示してください。"); return false; }
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") { toastSay("このブラウザでは画像をコピーできません。「画像を保存」を使ってください。"); return false; }
+  const { lay, w, h, k } = exportLayout(gd);
+  const png = Plotly.toImage({ data: gd.data, layout: lay }, { format: "png", width: w, height: h, scale: k * scale }).then(dataUrlToBlob);
+  try { // the promise goes straight into the ClipboardItem, so the write still counts as part of the click
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    toastSay("グラフの画像をコピーしました。Word や PowerPoint などに貼り付けられます (Ctrl+V)。");
+    return true;
+  } catch { toastSay("画像をコピーできませんでした (ブラウザが許可していません)。「画像を保存」を使ってください。"); return false; }
+}
+// the layout of a graph for export: white background, black text, at the figure's saved size
+function exportLayout(gd) {
+  const f = gd.closest("[data-fig]") ? figOf(gd) : S.pfigs[gd.id] || null, { w, h, k } = exportGeometry(f, gd._fullLayout.width, gd._fullLayout.height);
   const lay = JSON.parse(JSON.stringify(gd.layout));
   Object.assign(lay, { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", width: w, height: h, font: { ...(lay.font || {}), color: "#000000" } });
   for (const k of Object.keys(lay)) if (/^[xy]axis\d*$/.test(k)) {
@@ -2990,13 +3053,7 @@ async function exportPlot(target, base, fmt, scale) {
   }
   if (lay.legend) lay.legend.font = { ...(lay.legend.font || {}), color: "#000000" };
   if (lay.title?.font) lay.title.font.color = "#18222b";
-  const name = `${(base || "graph").replace(/[\\/:*?"<>|]+/g, "_")}_${fmtDate(new Date()).replace(/[: ]/g, "-")}.${fmt === "jpeg" ? "jpg" : fmt}`;
-  try {
-    await saveFile(name, async () => {
-      const url = await Plotly.toImage({ data: gd.data, layout: lay }, { format: fmt, width: w, height: h, scale: fmt === "svg" ? 1 : k * scale });
-      return fmt === "svg" && k !== 1 ? scaleSvg(url, k) : dataUrlToBlob(url);
-    }, "", toastSay);
-  } catch { toastSay("画像を作れませんでした。"); }
+  return { lay, w, h, k };
 }
 // the saved size of a graph. "scale" (default): the graph is laid out as on screen (same proportions of text, lines and plot)
 // and the whole picture is enlarged or reduced to the set width / height; a missing side follows the on-screen proportions.
@@ -3022,6 +3079,8 @@ function scaleSvg(url, k) { // an SVG keeps its drawing and is given a k-times l
   return new Blob([svg], { type: "image/svg+xml" });
 }
 document.addEventListener("click", e => {
+  const c = e.target.closest(".imgcopy");
+  if (c) { const bar = c.closest(".savebar"); copyPlot(bar.dataset.target, +bar.querySelector(".imgscale").value); return; }
   const b = e.target.closest(".imgsave");
   if (!b) return;
   const bar = b.closest(".savebar");
@@ -3604,11 +3663,20 @@ function phaseMarks(series, traces) {
   });
   return out;
 }
-const PH_GEOM = span => ({ gap: 0.015 * span, len: 0.06 * span, step: 0.045 * span });
-const phaseTop = (marks, span) => { const g = PH_GEOM(span); return marks.reduce((m, k) => Math.max(m, k.y + g.gap + g.len + g.step * k.phases.length), -Infinity); };
+// geometry of the phase marks in y units, from a unit u: a third of the y range when the curves are not stacked, else the stacking
+// spacing (so the marks shrink and grow with the spacing between the curves); sc stretches the dotted line and the mark spacing,
+// mmin keeps marks stacked on one peak from overlapping (their size in y units)
+const PH_GEOM = (u, sc = 1, mmin = 0) => ({ gap: 0.045 * u, len: 0.18 * u * sc, step: Math.max(0.135 * u * sc, mmin) });
+const phSizeOf = (f, T) => (Number.isFinite(f.phSize) && f.phSize >= 2 ? f.phSize : Math.round(T.fs * 0.8));
+function figPhGeom(f, step, nCurves, span0, plotDiv, size) {
+  const u = f.offset && step > 0 && nCurves > 1 ? step : span0 / 3, sc = Number.isFinite(f.phScale) && f.phScale > 0 ? f.phScale : 1;
+  const hPx = Math.max(120, (plotDiv?.clientHeight || 450) - 90);
+  return PH_GEOM(u, sc, size * 1.15 * span0 / hPx);
+}
+const phaseTop = (marks, g) => marks.reduce((m, k) => Math.max(m, k.y + g.gap + g.len + g.step * k.phases.length), -Infinity);
 // a dotted line above each peak (in the phase's colour, grey when the peak has several), topped by one mark per phase; one legend entry per phase
-function drawPhaseMarks(marks, span, traces, shapes, size) {
-  const g = PH_GEOM(span), by = new Map();
+function drawPhaseMarks(marks, g, traces, shapes, size) {
+  const by = new Map();
   for (const m of marks) {
     const y0 = m.y + g.gap, yl = y0 + g.len;
     shapes.push({ type: "line", xref: "x", yref: "y", x0: m.x, x1: m.x, y0, y1: yl, line: { color: m.phases.length === 1 ? m.phases[0].color : "#6b7780", width: 1.2, dash: "dot" } });
@@ -4064,6 +4132,109 @@ function stacked(xs, rows, names, colors, hoverUnit) {
   }
   return out;
 }
+// raw (unstacked) curves for drawPfig, which stacks them by the graph's own settings
+const rawCurves = (xs, rows, keys, names, colors, hoverUnit) => rows.map((r, j) => ({ key: keys[j], x: xs, y: Array.from(r), customdata: Array.from(r), mode: "lines", type: "scatter",
+  name: names[j], line: { width: 1.4, color: colors[j] }, hovertemplate: `${names[j]}<br>%{x:.5g}: %{customdata:.4g}${hoverUnit || ""}<extra></extra>` }));
+const P_STACK = [["none", "重ねる (ずらさない)"], ["pack", "重ならないように詰めて並べる (曲線ごとの高さで)"], ["auto", "ずらして並べる (自動: 一番大きい曲線の高さの 35 %)"],
+  ["clear", "重ならないように並べる (データの最大幅以上空ける)"], ["manual", "間隔を指定して並べる"]];
+const pStackMode = f => (!f.offset ? "none" : ["pack", "auto", "clear", "manual"].includes(f.gapMode) ? f.gapMode : "pack");
+// offsets of stacked curves; "pack" puts each curve just above the one below it (12 % of the lower curve's height apart, or its own spacing)
+function pfigOffsets(f, keys, ys, step) {
+  if (!f.offset || keys.length < 2) return new Map(keys.map(k => [k, 0]));
+  if (pStackMode(f) !== "pack") return stackOffsets(f, keys, step);
+  const top = byOrder(f.stack, keys).map(String), out = new Map();
+  let next = 0, prevH = 0;
+  for (let i = top.length - 1; i >= 0; i--) {
+    const y = ys.get(top[i]) || [0], mn = arrMin(y), mx = arrMax(y), g = Number.isFinite(f.gaps?.[top[i]]) ? f.gaps[top[i]] : 0.12 * prevH;
+    const o = (i === top.length - 1 ? 0 : next + g) - mn;
+    out.set(top[i], o); next = o + mx; prevH = Math.max(mx - mn, 1e-12);
+  }
+  return out;
+}
+function pfigSetHTML(f, rows, srows, o) {
+  const quick = `<div class="figquick">` +
+    (o.stack ? `<label class="f">並べ方<select data-k="stackMode">${P_STACK.map(([v, l]) => `<option value="${v}" ${pStackMode(f) === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="f gapq">曲線の間隔 (縦軸の単位)<input type="number" step="any" min="0" data-k="gap" value="${Number.isFinite(f.gap) ? f.gap : ""}" placeholder="自動"></label>` : "") +
+    (o.kind === "spec" ? `<label class="f">横軸の向き<select data-k="xDir">${X_DIRS.map(([v, l]) => `<option value="${v}" ${(f.xDir || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : "") +
+    (o.phase ? `<label class="f phq">帰属の記号の大きさ (px)<input type="number" min="2" max="40" step="1" data-k="phSize" value="${Number.isFinite(f.phSize) ? f.phSize : ""}" placeholder="自動"></label>
+      <label class="f phq">点線の長さ (倍)<input type="number" min="0.1" max="10" step="0.1" data-k="phScale" value="${Number.isFinite(f.phScale) ? f.phScale : ""}" placeholder="1"></label>` : "") +
+    `<span class="ordq">${o.stack ? '<button type="button" data-sord="reverse" title="曲線を重ねる順を上下反転">⇅ 重ね順を反転</button>' : ""}<button type="button" data-ord="reverse" title="凡例の並び順を上下反転">⇅ 凡例を反転</button></span></div>`;
+  return quick + `<details class="ovset" ${f.open ? "open" : ""}>${settingsHTML(f, legendRows(rows) || '<span class="hint">表示するものがありません。</span>', true)}${o.stack ? stackHTML(f, srows) : ""}</details>`;
+}
+// draw one of these graphs with its settings (axis names, ranges and ticks, grid, legend names / order / position, text size, saved size,
+// x direction, and for stacked curves the stacking order and spacing). o: { id, traces (with .key), labels {key: default name}, colors {key},
+// xDef, yDef, kind "spec" | "num" | "cat", cats, rev, stack, logY, zeroY, zeroLine, legend, phase, layout (extra layout), xExtra, yExtra }
+function drawPfig(o) {
+  const f = pfigOf(o.id), div = $(o.id), box = document.querySelector(`[data-fig="p:${o.id}"]`);
+  if (!div) return null;
+  const uniq = [...new Set(o.traces.filter(t => t.key != null).map(t => String(t.key)))];
+  if (box) {
+    const sigKey = [uniq.map(k => `${k}=${o.labels[k] || ""}`).join("|"), (f.order || []).join("."), (f.stack || []).join("."), o.kind, !!o.stack, !!o.phase].join("#");
+    if (box.dataset.sig !== sigKey) {
+      box.dataset.sig = sigKey;
+      const rows = byOrder(f.order, uniq).map(k => [k, o.labels[k] || k, o.colors?.[k] || "#8a949c", { value: f.names[k] || "", placeholder: o.labels[k] || k }]);
+      const srows = byOrder(f.stack, uniq).map(k => [k, o.labels[k] || k, o.colors?.[k] || "#8a949c"]);
+      box.innerHTML = pfigSetHTML(f, rows, srows, o);
+      fillSaveBars(box);
+    }
+  }
+  const q = k => box?.querySelector(`[data-k="${k}"]`) || null, warns = [], warn = m => warns.push(m), T = figText(f);
+  const traces = o.traces.map(t => ({ ...t }));
+  if (o.stack) {
+    const ys = new Map(uniq.map(k => [k, traces.find(t => String(t.key) === k).y]));
+    const step = stackStep(f, uniq.map(k => ({ y: ys.get(k) })), q);
+    const gq = q("gap"); if (gq && pStackMode(f) === "pack") gq.placeholder = "曲線ごと";
+    if (box) fillGapHints(box, pStackMode(f) === "pack" ? 0 : step);
+    const off = pfigOffsets(f, uniq, ys, step);
+    for (const t of traces) { const d = t.key != null ? off.get(String(t.key)) : 0; if (d) t.y = Array.from(t.y, v => v + d); }
+  }
+  const rank = new Map(byOrder(f.order, uniq).map((k, i) => [k, i + 1]));
+  for (const t of traces) if (t.key != null) { const k = String(t.key); if (f.names[k]) t.name = esc(f.names[k]); t.legendrank = rank.get(k); delete t.key; }
+  const numX = o.kind !== "cat";
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const t of traces) {
+    if (t.noRange) { delete t.noRange; continue; }
+    if (numX && t.x) for (const v of t.x) if (Number.isFinite(+v)) { x0 = Math.min(x0, +v); x1 = Math.max(x1, +v); }
+    if (t.yaxis !== "y2" && t.y) for (const v of t.y) if (Number.isFinite(v) && (!o.logY || v > 0)) { y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
+  }
+  if (f.xAuto && numX && x1 > x0) { const nx = niceAxis(x0, x1, 8, false); if (nx) Object.assign(f, { xMin: nx.min, xMax: nx.max, xStep: nx.step }); }
+  if (f.yAuto && y1 > y0) {
+    if (o.logY) Object.assign(f, { yMin: +sig(y0, 3), yMax: +sig(y1, 3), yStep: NaN });
+    else { const ny = niceAxis(y0, y1, 6, !!o.zeroY); if (ny) Object.assign(f, { yMin: ny.min, yMax: ny.max, yStep: ny.step }); }
+  }
+  if (box) {
+    if (q("title")) q("title").placeholder = o.title || "";
+    if (q("xTitle")) q("xTitle").placeholder = o.xDef; if (q("yTitle")) q("yTitle").placeholder = o.yDef;
+    ["xAuto", "xMin", "xMax", "xStep"].forEach(k => { if (q(k)) q(k).disabled = !numX; });
+    if (q("yStep")) q("yStep").disabled = !!o.logY;
+    const xn = box.querySelector(".xcat-note"); if (xn) xn.hidden = numX;
+    if (!box.contains(document.activeElement)) {
+      FIG_NUM.forEach(k => { if (q(k)) q(k).value = Number.isFinite(f[k]) ? f[k] : ""; });
+      FIG_BOOL.forEach(k => { if (q(k)) q(k).checked = !!f[k]; });
+      if (q("title")) q("title").value = f.title;
+    }
+  }
+  const rev = f.xDir === "reverse" ? true : f.xDir === "normal" ? false : !!o.rev, xt = f.xTitle || o.xDef, yt = f.yTitle || o.yDef;
+  const xaxis = numX ? ovAxis(xt, f.xMin, f.xMax, f.xStep, rev, f.grid, warn, T, f.xTickMode)
+    : { ...ovAxis(xt, NaN, NaN, NaN, false, f.grid, warn, T), type: "category", categoryorder: "array", categoryarray: o.cats };
+  if (numX && o.kind !== "spec" && f.xAuto && xaxis.range) { const p = (f.xMax - f.xMin) * 0.04; xaxis.range = rev ? [f.xMax + p, f.xMin - p] : [f.xMin - p, f.xMax + p]; }
+  let yaxis;
+  if (o.logY) {
+    yaxis = { ...ovAxis(yt, NaN, NaN, NaN, false, f.grid, warn, T), type: "log" };
+    if (f.yMin > 0 && f.yMax > f.yMin) { const p = (Math.log10(f.yMax) - Math.log10(f.yMin)) * (f.yAuto ? 0.08 : 0); yaxis.range = [Math.log10(f.yMin) - p, Math.log10(f.yMax) + p]; yaxis.autorange = false; }
+  } else {
+    yaxis = ovAxis(yt, f.yMin, f.yMax, f.yStep, false, f.grid, warn, T, f.yTickMode);
+    if (f.yAuto && yaxis.range) { const p = (f.yMax - f.yMin) * 0.04; yaxis.range = [f.yMin - p, f.yMax + p]; }
+  }
+  if (o.zeroLine) Object.assign(yaxis, { zeroline: true, zerolinecolor: "#9aa5ad" });
+  Object.assign(xaxis, o.xExtra || {}); Object.assign(yaxis, o.yExtra || {});
+  const msg = box?.querySelector(".figmsg"); if (msg) { msg.textContent = warns.join(" "); msg.classList.toggle("warn", warns.length > 0); }
+  const { layout } = plotBase(), hasTitle = !!f.title;
+  const lay = { ...layout, paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", font: { ...layout.font, size: T.fs, color: "#000000" },
+    margin: { ...T.margin, t: hasTitle ? T.margin.t : Math.round(T.margin.t * 0.45) }, showlegend: f.legend && o.legend !== false, legend: legendOf(f, T), xaxis, yaxis, ...(o.layout || {}) };
+  if (hasTitle) lay.title = { text: esc(f.title), font: { size: T.title, color: "#18222b" }, x: 0.02 };
+  return Plotly.react(div, traces, lay, PCFG);
+}
 // step 3: the estimated number of components, large, with the input that sets how many are used
 function renderSvdCard(R) {
   const card = $("svdKCard");
@@ -4148,7 +4319,10 @@ function renderSvdCore() {
   const yHidden = t => ({ ...ax(t), showticklabels: false, ticks: "", zeroline: false });
   // step 2: the preprocessed spectra
   const labels = R.curves.map(c => esc(specLabel(c.sp, "cond")));
-  Plotly.react("svdPrePlot", stacked(R.xs, R.X, labels, R.curves.map(c => colorOfSpec(c.sp, all))), { ...base, legend: legendTop, xaxis: xAx, yaxis: yHidden("強度 (ずらして表示)") }, PCFG);
+  const preKeys = R.curves.map(c => String(c.sp.id)), preCol = R.curves.map(c => colorOfSpec(c.sp, all));
+  const kv = (keys, vals) => Object.fromEntries(keys.map((k, i) => [k, vals[i]]));
+  drawPfig({ id: "svdPrePlot", traces: rawCurves(R.xs, R.X, preKeys, labels, preCol), labels: kv(preKeys, R.curves.map(c => specLabel(c.sp, "cond"))), colors: kv(preKeys, preCol),
+    xDef: xlabelOf(kind), yDef: "強度 (前処理後、ずらして表示)", kind: "spec", rev, stack: true });
   const shifts = R.curves.filter(c => c.d).map(c => `${esc(specLabel(c.sp, "cond"))} ${c.d > 0 ? "−" : "+"}${sig(Math.abs(c.d), 3)}`);
   $("svdPreSum").innerHTML = `${R.m} スペクトル × ${R.n} 点 (${sig(R.lo, 5)}–${sig(R.hi, 5)} ${unit})。背景: ${esc(modeText(S.svd.mode))}${R.curves.some(c => c.est) ? " (フィット前のファイルは各ファイルのベースライン設定で推定)" : ""}。` +
     ` 横軸のずれ補正: ${esc(optText(SVD_ALIGN, S.svd.align))}${S.svd.align !== "none" ? (shifts.length ? ` (動かした量 [${unit}]: ${shifts.join("、")})` : " (ずれは見つかりませんでした)") : ""}。` +
@@ -4161,37 +4335,40 @@ function renderSvdCore() {
   $("svdTbl").innerHTML = `<thead><tr><th class="l">特異成分</th><th>特異値</th><th>寄与率 %</th><th>累積 %</th><th>IND</th><th>残差 RMS (この数で再構成)</th></tr></thead><tbody>` +
     R.sv.map((s, j) => `<tr class="${j < R.k ? "on" : ""}"><td class="l">${j + 1}${j + 1 === R.kInd ? ' <span class="refbadge">IND 最小</span>' : ""}</td><td>${sig(s, 5)}</td><td>${R.pct[j].toFixed(3)}</td><td>${R.cum[j].toFixed(3)}</td><td>${Number.isFinite(R.ind[j]) ? sig(R.ind[j], 3) : "—"}</td><td>${sig(R.rms[j], 3)}</td></tr>`).join("") + "</tbody>";
   const idx = R.sv.map((s, j) => j + 1), used = "#0f6b74", rest = "#b9c2c9";
-  Plotly.react("svdScree", [{ x: idx, y: R.sv, mode: "lines+markers", type: "scatter", name: "特異値", line: { color: "#7d8b95", width: 1.2 },
+  drawPfig({ id: "svdScree", traces: [{ key: "sv", x: idx, y: R.sv, mode: "lines+markers", type: "scatter", name: "特異値", line: { color: "#7d8b95", width: 1.2 },
     marker: { size: idx.map(j => (j <= R.k ? 12 : 8)), color: idx.map(j => (j <= R.k ? used : rest)), line: { color: "#ffffff", width: 1 } },
-    hovertemplate: "特異成分 %{x}: %{y:.5g}<extra></extra>" }],
-    { ...base, margin: { ...base.margin, t: 26 }, showlegend: false, xaxis: { ...ax("特異成分の番号"), dtick: 1 }, yaxis: { ...ax("特異値"), type: "log" },
-      shapes: [{ type: "line", xref: "x", yref: "paper", x0: R.k + 0.5, x1: R.k + 0.5, y0: 0, y1: 1, line: { color: "#c4504f", width: 1.2, dash: "dot" } }],
-      annotations: [{ xref: "x", yref: "paper", x: R.k + 0.5, y: 1, yanchor: "bottom", xanchor: "left", showarrow: false, text: ` ← 使う ${R.k} 成分`, font: { size: 12, color: "#c4504f" } }] }, PCFG);
+    hovertemplate: "特異成分 %{x}: %{y:.5g}<extra></extra>" }], labels: { sv: "特異値" }, colors: { sv: used },
+    xDef: "特異成分の番号", yDef: "特異値", kind: "num", logY: true, legend: false,
+    layout: { shapes: [{ type: "line", xref: "x", yref: "paper", x0: R.k + 0.5, x1: R.k + 0.5, y0: 0, y1: 1, line: { color: "#c4504f", width: 1.2, dash: "dot" } }],
+      annotations: [{ xref: "x", yref: "paper", x: R.k + 0.5, y: 1, yanchor: "bottom", xanchor: "left", showarrow: false, text: ` ← 使う ${R.k} 成分`, font: { size: 12, color: "#c4504f" } }] } });
   const kS = Math.min(R.k, R.V.length);
-  Plotly.react("svdComp", stacked(R.xs, R.V.slice(0, kS), Array.from({ length: kS }, (_, j) => svdCompName(j)), Array.from({ length: kS }, (_, j) => PALETTE[j % PALETTE.length])),
-    { ...base, legend: legendTop, xaxis: xAx, yaxis: yHidden("特異成分 (ずらして表示)") }, PCFG);
+  const cKeys = Array.from({ length: kS }, (_, j) => `c${j}`), cNames = Array.from({ length: kS }, (_, j) => svdCompName(j)), cCols = Array.from({ length: kS }, (_, j) => PALETTE[j % PALETTE.length]);
+  drawPfig({ id: "svdComp", traces: rawCurves(R.xs, R.V.slice(0, kS), cKeys, cNames, cCols), labels: kv(cKeys, cNames), colors: kv(cKeys, cCols),
+    xDef: xlabelOf(kind), yDef: "特異成分 (ずらして表示)", kind: "spec", rev, stack: true });
   const numAxis = S.axis?.kind === "num" && R.curves.every(c => ptOf(c.sp));
-  const sx = R.curves.map(c => (numAxis ? +ptOf(c.sp).v : specLabel(c.sp, "cond")));
-  const xCond = { ...ax(S.axis ? axisTitle() : "スペクトル"), type: numAxis ? "linear" : "category" };
-  Plotly.react("svdScore", Array.from({ length: kS }, (_, j) => ({ x: sx, y: R.scores.map(s => s[j]), mode: "lines+markers", type: "scatter", name: svdCompName(j),
-    line: { width: 1.5, color: PALETTE[j % PALETTE.length] }, marker: { size: 9 }, text: R.curves.map(c => c.sp.name),
-    hovertemplate: `${svdCompName(j)}<br>%{text}: %{y:.4g}<extra></extra>` })),
-    { ...base, legend: legendTop, xaxis: xCond, yaxis: { ...ax("スコア"), zeroline: true } }, PCFG);
+  const sx = R.curves.map(c => (numAxis ? +ptOf(c.sp).v : specLabel(c.sp, "cond"))), condDef = S.axis ? axisTitle() : "スペクトル";
+  drawPfig({ id: "svdScore", traces: Array.from({ length: kS }, (_, j) => ({ key: cKeys[j], x: sx, y: R.scores.map(s => s[j]), mode: "lines+markers", type: "scatter", name: cNames[j],
+    line: { width: 1.5, color: cCols[j] }, marker: { size: 9 }, text: R.curves.map(c => c.sp.name), hovertemplate: `${cNames[j]}<br>%{text}: %{y:.4g}<extra></extra>` })),
+    labels: kv(cKeys, cNames), colors: kv(cKeys, cCols), xDef: condDef, yDef: "スコア", kind: numAxis ? "num" : "cat", cats: sx, zeroLine: true });
   // similarity map: the spectra as points in the plane of the first two SVD components, joined in series order
   const two = R.V.length >= 2, cv = R.curves.map((c, i) => (numAxis ? +ptOf(c.sp).v : i));
-  Plotly.react("svdMap", [{ x: R.scores.map(s => s[0]), y: two ? R.scores.map(s => s[1]) : R.scores.map(() => 0), mode: "lines+markers+text", type: "scatter", text: labels, textposition: "top center",
-    line: { color: "#b9c2c9", width: 1, dash: "dot" }, marker: { size: 12, color: cv, colorscale: "Viridis", showscale: numAxis, colorbar: numAxis ? { title: { text: esc(axisTitle()) }, thickness: 12 } : undefined, line: { color: "#ffffff", width: 1 } },
-    customdata: R.curves.map(c => c.sp.name), hovertemplate: "%{customdata}<br>(%{x:.4g}, %{y:.4g})<extra></extra>", showlegend: false }],
-    { ...base, xaxis: { ...ax(`特異成分 1 のスコア (${R.pct[0].toFixed(1)} %)`), zeroline: true }, yaxis: { ...ax(two ? `特異成分 2 のスコア (${R.pct[1].toFixed(1)} %)` : "(特異成分が 1 つだけです)"), zeroline: true } }, PCFG);
+  drawPfig({ id: "svdMap", traces: [{ key: "map", x: R.scores.map(s => s[0]), y: two ? R.scores.map(s => s[1]) : R.scores.map(() => 0), mode: "lines+markers+text", type: "scatter", text: labels, textposition: "top center",
+    name: "スペクトル", line: { color: "#b9c2c9", width: 1, dash: "dot" }, marker: { size: 12, color: cv, colorscale: "Viridis", showscale: numAxis, colorbar: numAxis ? { title: { text: esc(axisTitle()) }, thickness: 12 } : undefined, line: { color: "#ffffff", width: 1 } },
+    customdata: R.curves.map(c => c.sp.name), hovertemplate: "%{customdata}<br>(%{x:.4g}, %{y:.4g})<extra></extra>" }], labels: { map: "スペクトル" }, colors: { map: "#b9c2c9" },
+    xDef: `特異成分 1 のスコア (${R.pct[0].toFixed(1)} %)`, yDef: two ? `特異成分 2 のスコア (${R.pct[1].toFixed(1)} %)` : "(特異成分が 1 つだけです)", kind: "num", legend: false,
+    zeroLine: true, xExtra: { zeroline: true, zerolinecolor: "#9aa5ad" } });
   // step 4: NMF
   const N = nmfModel(R);
   renderNmf(R, N);
   const cn = Array.from({ length: N.k }, (_, j) => esc(compName(j))), cc = Array.from({ length: N.k }, (_, j) => PALETTE[j % PALETTE.length]);
-  Plotly.react("nmfSpec", stacked(R.xs, N.H, cn, cc), { ...base, legend: legendTop, xaxis: xAx, yaxis: yHidden("純粋成分 (ずらして表示)") }, PCFG);
+  const nKeys = Array.from({ length: N.k }, (_, j) => `n${j}`);
+  drawPfig({ id: "nmfSpec", traces: rawCurves(R.xs, N.H, nKeys, cn, cc), labels: kv(nKeys, Array.from({ length: N.k }, (_, j) => compName(j))), colors: kv(nKeys, cc),
+    xDef: xlabelOf(kind), yDef: "純粋成分 (最大 = 1、ずらして表示)", kind: "spec", rev, stack: true });
   const frac = S.svd.conc === "frac";
-  Plotly.react("nmfConc", cn.map((nm, j) => ({ x: sx, y: (frac ? N.frac : N.I).map(r => r[j]), mode: "lines+markers", type: "scatter", name: nm, line: { width: 1.8, color: cc[j] }, marker: { size: 9 },
+  drawPfig({ id: "nmfConc", traces: cn.map((nm, j) => ({ key: nKeys[j], x: sx, y: (frac ? N.frac : N.I).map(r => r[j]), mode: "lines+markers", type: "scatter", name: nm, line: { width: 1.8, color: cc[j] }, marker: { size: 9 },
     text: R.curves.map(c => c.sp.name), hovertemplate: `${nm}<br>%{text}: %{y:.4g}${frac ? " %" : ""}<extra></extra>` })),
-    { ...base, legend: legendTop, xaxis: xCond, yaxis: { ...ax(frac ? "含有率 (強度の割合 %)" : "強度 (含有量の目安)"), rangemode: "tozero", ...(frac ? { range: [0, 105] } : {}) } }, PCFG);
+    labels: kv(nKeys, Array.from({ length: N.k }, (_, j) => compName(j))), colors: kv(nKeys, cc), xDef: condDef, yDef: frac ? "含有率 (強度の割合 %)" : "強度 (含有量の目安)",
+    kind: numAxis ? "num" : "cat", cats: sx, zeroY: true });
   $("nmfSum").innerHTML = `純粋成分 ${N.k} 個で、元のデータを残差 <b>${sig(N.lof, 3)} %</b> で再現しています (${N.iters} 回の反復)。` +
     (N.lof > 5 ? ` <span class="warnline">残差が大きめです。成分を 1 つ増やすか、前処理 (背景・ずれ補正) を見直してください。</span>` : "") +
     (N.negPct > 2 ? ` <span class="warnline">前処理後のデータに負の値が ${sig(N.negPct, 2)} % あります (背景の引きすぎなど)。NMF では 0 として扱っています。</span>` : "") +
@@ -4893,7 +5070,7 @@ const PROJ_APP = "peak-integrator", PROJ_V = 1;
 function snapshotProject() {
   return { app: PROJ_APP, v: PROJ_V, savedAt: new Date().toISOString(),
     view: S.view, activeId: S.activeId, axis: S.axis, sel: [...S.sel], lineKeys: [...S.lineKeys], figs: S.figs, trendFig: S.trendFig, layout: S.cmpLayout, gref: S.gref,
-    diffs: S.diffs, dfigs: S.dfigs, diffLayout: S.diffLayout, phases: S.phases, showPhase: S.showPhase, svd: S.svd, sfigs: S.sfigs,
+    diffs: S.diffs, dfigs: S.dfigs, diffLayout: S.diffLayout, phases: S.phases, showPhase: S.showPhase, svd: S.svd, sfigs: S.sfigs, pfigs: S.pfigs,
     ui: { gtol: $("gtol").value, ctol: $("ctol").value, bRefTol: $("bRefTol").value, qty: $("qty").value, showErr: $("showErr").checked },
     specs: S.specs.map(sp => ({ id: sp.id, name: sp.name, kind: sp.kind, meta: sp.meta, colNames: sp.colNames,
       cols: sp.cols.map(c => Array.from(c, v => (Number.isFinite(v) ? v : null))), ycol: sp.ycol, pt: sp.pt, st: sp.st,
@@ -4983,6 +5160,8 @@ async function restoreProject(P, say, { refit = true } = {}) {
   const phIds = new Set(S.phases.map(p => p.id));
   for (const sp of S.specs) for (const p of sp.peaks) { p.phases = (Array.isArray(p.phases) ? p.phases.map(Number) : []).filter(id => phIds.has(id)); if (!p.phases.length) delete p.phases; }
   S.showPhase = P.showPhase !== false;
+  S.pfigs = Object.fromEntries(Object.entries(P.pfigs && typeof P.pfigs === "object" ? P.pfigs : {}).map(([k, v]) => [k, revivePfig(v)]));
+  document.querySelectorAll(".pfset").forEach(el => { el.dataset.sig = ""; });
   const sv = P.svd || {};
   SVDB.undo = null;
   S.svd = { ...svdDefaults(), samples: Array.isArray(sv.samples) ? ids(sv.samples) : null, mode: MODE_OPTS.some(([v]) => v === sv.mode) ? sv.mode : "base",
@@ -5530,6 +5709,7 @@ const TIP_SEL = [
   ["[data-dk=ranges]", "係数を決めるのに使う横軸の範囲です。変化しないはずの領域を「17-18.5, 25-27」のように書きます。"],
   ["[data-dk=offset]", "一定のずれ c も合わせて、A − α×B − … − c の形で決めます。"],
   [".imgsave", "このグラフを画像 (PNG / SVG / JPEG) で保存します。大きさと解像度は横の設定で変えられます。"],
+  [".imgcopy", "このグラフを PNG 画像としてクリップボードにコピーします。Word や PowerPoint などにそのまま貼り付けられます (Ctrl+V)。大きさと解像度は保存と同じです。"],
   ["[data-phact=add]", "相・化合物 (例: ZIF-8) を登録します。色と記号を決めて、ピークに帰属できます。"],
   ["[data-phact=del]", "この相・化合物を削除します。ピークの帰属からも外れます。"],
   ["[data-phact=sync]", "このファイルのピークの帰属を、位置の近い他のファイルのピークにもそろえます。"],
@@ -5544,6 +5724,10 @@ const TIP_SEL = [
   ["[data-grph]", "このピーク (全ファイル分) をこの相・化合物に帰属します。"],
   ["[data-k=stackMode]", "スペクトルの並べ方です。重ねる・ずらす・重ならないように並べる・間隔を指定する、から選べます。"],
   ["[data-k=gap]", "スペクトルどうしの間隔 (縦軸の単位) です。入れると「間隔を指定して並べる」になります。"],
+  ["[data-k=phSize]", "帰属の記号 (● ■ など) の大きさ (px) です。空欄なら文字の大きさに合わせます。"],
+  ["[data-k=phScale]", "帰属の点線の長さと、記号どうしの縦の間隔を何倍にするかです。点線の長さはスペクトルの間隔に比例して変わります。"],
+  ["[data-sord=reverse]", "スペクトルを重ねる順 (上下) を反転します。"],
+  ["[data-ord=reverse]", "凡例の並び順を上下反転します。"],
   ["[data-k=xDir]", "横軸の向きです。IR は自動で右から左へ大きくなる向きになります。"],
   ["[data-k=showPhase]", "相・化合物を帰属したピークの上に、点線と色付きの印を表示します。"],
   ["[data-k=showOpt]", "差スペクトルの係数を決めるのに使った範囲を、色付きで表示します。"],
