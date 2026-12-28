@@ -3499,7 +3499,7 @@ function renderRecon(R, N, o) {
   gapIn.placeholder = `自動 (${sig(autoGap(si >= 0 ? si : 0), 2)})`;
   if (si < 0) {
     const o1 = ovOn("nmfRecon"), o2 = ovOn("nmfResid");
-    $("rcT1").textContent = `実測 (実線) と再構成 (黒の破線)${shift ? "。再構成を上にずらして表示" : ""}${o1 ? "" : "。条件どうしは重ねて表示"}`; $("rcT2").textContent = `差スペクトル (実測 − 再構成)。${o2 ? "点線がそれぞれの 0" : "重ねて表示"}${band ? "、灰色の帯がノイズの幅 ±2σ" : ""}`;
+    $("rcT1").textContent = `実測 (実線) と再構成 (黒の実線)${shift ? "。再構成を上にずらして表示" : ""}${o1 ? "" : "。条件どうしは重ねて表示"}`; $("rcT2").textContent = `差スペクトル (実測 − 再構成)。${o2 ? "点線がそれぞれの 0" : "重ねて表示"}${band ? "、灰色の帯がノイズの幅 ±2σ" : ""}`;
     const rT = [];
     R.curves.forEach((c, i) => {
       const g = gapOf(i);
@@ -3507,10 +3507,10 @@ function renderRecon(R, N, o) {
       if (g) rT.push({ key: preKeys[i], x: [R.xs[0], R.xs[R.n - 1]], y: [Math.min(arrMin(RC.meas[i]), arrMin(RC.rec[i]) + g), Math.max(arrMax(RC.meas[i]), arrMax(RC.rec[i]) + g)], mode: "lines", type: "scatter", visible: false, showlegend: false, hoverinfo: "skip" });
       rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.meas[i]), customdata: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.4, color: preCol[i] },
         hovertemplate: `${labels[i]} 実測<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
-      rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i], v => v + g), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 1.1, color: "#000000", dash: "dash" },
+      rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i], v => v + g), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 1.1, color: "#000000", dash: "solid" },
         hovertemplate: `${labels[i]} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
     });
-    rT.push({ x: [null], y: [null], mode: "lines", type: "scatter", name: "再構成 (成分スペクトル × 含有率)", line: { width: 1.1, color: "#000000", dash: "dash" }, noRange: true, hoverinfo: "skip" });
+    rT.push({ x: [null], y: [null], mode: "lines", type: "scatter", name: "再構成 (成分スペクトル × 含有率)", line: { width: 1.1, color: "#000000", dash: "solid" }, noRange: true, hoverinfo: "skip" });
     drawPfig({ id: "nmfRecon", traces: rT, labels: lab, colors: col, xDef: xlabelOf(kind), yDef: o1 ? `${yU}、ずらして表示` : yU, kind: "spec", rev, stack: true });
     const dT = [];
     R.curves.forEach((c, i) => {
@@ -3527,11 +3527,11 @@ function renderRecon(R, N, o) {
   } else {
     const i = si, sc = raw ? R.nf[i] || 1 : 1, L = labels[i];
     const g = gapOf(i);
-    $("rcT1").textContent = `${specLabel(R.curves[i].sp, "cond")}: 実測、再構成 (黒の破線)、成分ごとの寄与 (細線)${g ? "。再構成と寄与を上にずらして表示" : ""}`;
+    $("rcT1").textContent = `${specLabel(R.curves[i].sp, "cond")}: 実測、再構成 (黒の実線)、成分ごとの寄与 (細線)${g ? "。再構成と寄与を上にずらして表示" : ""}`;
     $("rcT2").textContent = `${specLabel(R.curves[i].sp, "cond")}: 差スペクトル (実測 − 再構成)${band ? "。灰色の帯がノイズの幅 ±2σ" : ""}`;
     const cl = {}, cc = {};
     const rT = [{ key: "meas", x: R.xs, y: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: "実測", line: { width: 1.6, color: preCol[i] }, hovertemplate: `${L} 実測<br>%{x:.5g}: %{y:.4g}<extra></extra>` },
-      { key: "rec", x: R.xs, y: Array.from(RC.rec[i], v => v + g), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: "再構成 (合計)", line: { width: 1.3, color: "#000000", dash: "dash" }, hovertemplate: `${L} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` }];
+      { key: "rec", x: R.xs, y: Array.from(RC.rec[i], v => v + g), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: "再構成 (合計)", line: { width: 1.3, color: "#000000", dash: "solid" }, hovertemplate: `${L} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` }];
     cl.meas = "実測"; cc.meas = preCol[i]; cl.rec = "再構成 (合計)"; cc.rec = "#000000";
     for (let j = 0; j < N.k; j++) {
       const k = `c${j}`, nm = `${compName(j)} の寄与`, w = N.W[i][j];
