@@ -926,6 +926,10 @@ input.val { width: 90px; text-align: right; padding: 3px 6px; }
         <div class="plotbox"><div class="figbar"><span class="figbar-t">純粋成分のスペクトル (縦にずらして表示。最大 = 1)</span><span class="savebar" data-target="nmfSpec" data-base="純粋成分のスペクトル"></span></div><div id="nmfSpec" class="cplot"></div><div class="pfset" data-fig="p:nmfSpec"></div></div>
         <div class="plotbox"><div class="figbar"><span class="figbar-t">含有率 (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="nmfConc" data-base="含有率"></span></div><div id="nmfConc" class="cplot"></div><div class="pfset" data-fig="p:nmfConc"></div></div>
       </div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">相ごとの含有率 (同じ相の成分を合計) と、ピーク面積から求めた相の割合</span>
+        <label class="c"><input type="checkbox" id="phAreaOn" checked>ピーク面積から求めた割合も重ねる (破線)</label>
+        <span class="savebar" data-target="phaseConc" data-base="相ごとの含有率"></span></div>
+        <div id="phaseConc" class="cplot"></div><p class="hint" id="phaseConcNote"></p><div class="pfset" data-fig="p:phaseConc"></div></div>
       <p class="cmp-sum" id="nmfSum"></p>
     </div>
 
@@ -3769,7 +3773,7 @@ document.addEventListener("click", e => {
 // and each spectrum's content W, which read as phases / compounds and their amounts. Names typed by the user belong to these.
 // tr: the peak graphs (grouped by component or by assigned phase, which quantity, joined by lines);
 // tfigs: each of those graphs' own settings, keyed "c<component index>" or "p<phase id>" ("p0" = not assigned)
-const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], conc: "frac",
+const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], compPh: [], phArea: true, conc: "frac",
   tr: { by: "comp", qty: "area", line: true }, tfigs: {} });
 S.svd = svdDefaults();
 // a (pure, NMF) component's display name: what the user typed (e.g. "product1"), else "成分 1"
@@ -4266,16 +4270,49 @@ function renderNmf(R, N) {
   if (document.activeElement !== kq) kq.value = Number.isFinite(cfg.kn) ? cfg.kn : "";
   kq.placeholder = `自動 (${N.kAuto})`; kq.max = R.m;
   set.querySelector('[data-svdk="conc"]').value = cfg.conc;
-  const box = $("svdComps"), sigKey = `${N.k}`;
+  const box = $("svdComps"), sigKey = `${N.k}|${S.phases.map(p => `${p.id}:${p.name}`).join(",")}`;
   if (box.dataset.sig !== sigKey) {
     box.dataset.sig = sigKey;
-    box.innerHTML = `<p class="hint">純粋成分のスペクトルのピーク位置を文献値や標準試料と照らして、名前を付けます (例: ZIF-8、product1)。名前はグラフの凡例・ピークの表・Excel に使われます。成分は、系列の初めに多いものから順に並びます。</p>
+    const cph = S.svd.compPh || [];
+    box.innerHTML = `<p class="hint">純粋成分のスペクトルのピーク位置を文献値や標準試料と照らして、名前を付けます (例: ZIF-8、product1)。名前はグラフの凡例・ピークの表・Excel に使われます。成分は、系列の初めに多いものから順に並びます。
+      「相」で、その成分がどの相・化合物かを選ぶと、同じ相の成分を足し合わせた「相ごとの含有率」のグラフになります (同じ相の強度比の違いが別の成分に分かれたときなど)。</p>
       <div class="svdnames">${Array.from({ length: N.k }, (_, j) => `<label class="svdname"><span class="sw" style="background:${PALETTE[j % PALETTE.length]}"></span>
         <span class="no">成分 ${j + 1}</span><input type="text" data-svdname="${j}" value="${esc(S.svd.names[j] || "")}" placeholder="成分 ${j + 1}" maxlength="60" autocomplete="off" aria-label="成分 ${j + 1} の名前">
+        <select data-svdcph="${j}" aria-label="成分 ${j + 1} の相・化合物"><option value="">相: 未選択</option>${S.phases.map(ph => `<option value="${ph.id}" ${cph[j] === ph.id ? "selected" : ""}>相: ${esc(ph.name)}</option>`).join("")}</select>
         <span class="pct" data-svdpct="${j}"></span></label>`).join("")}</div>`;
   }
   const mf = Array.from({ length: N.k }, (_, j) => N.frac.reduce((s, r) => s + (Number.isFinite(r[j]) ? r[j] : 0), 0) / N.frac.length);
   box.querySelectorAll("[data-svdpct]").forEach(e => { const j = +e.dataset.svdpct; e.textContent = `平均 ${mf[j].toFixed(1)} %`; });
+}
+// content of each phase in each spectrum: (1) from NMF, the components given to the same phase added up (components not given a phase
+// stay as they are); (2) from the fits, the areas of the peaks assigned to each phase as a share of all assigned peak areas
+// (a peak with several phases is split equally among them). Both are shares of intensity, not weight %.
+function phaseContent(R, N) {
+  const frac = S.svd.conc === "frac", src = frac ? N.frac : N.I, m = R.curves.length, cph = S.svd.compPh || [];
+  const out = [], byPh = new Map();
+  for (let j = 0; j < N.k; j++) {
+    const ph = cph[j] != null ? phaseById(cph[j]) : null;
+    if (ph) {
+      let e = byPh.get(ph.id);
+      if (!e) { e = { key: `ph${ph.id}`, ph, label: ph.name, color: ph.color, symbol: ph.symbol, comps: [], v: new Array(m).fill(0) }; byPh.set(ph.id, e); out.push(e); }
+      e.comps.push(j); for (let i = 0; i < m; i++) e.v[i] += Number.isFinite(src[i][j]) ? src[i][j] : 0;
+    } else out.push({ key: `u${j}`, ph: null, label: `${compName(j)} (相が未選択)`, color: PALETTE[j % PALETTE.length], symbol: "circle", comps: [j], v: Array.from({ length: m }, (_, i) => src[i][j]) });
+  }
+  // peak areas
+  const area = new Map(), tot = new Array(m).fill(0);
+  R.curves.forEach((c, i) => {
+    const sp = c.sp;
+    if (!sp.fit) { tot[i] = NaN; return; }
+    for (const p of sp.fit.peaks) {
+      const phs = phasesOfPeak(sp, p.id);
+      if (!phs.length || !(p.area > 0)) continue;
+      tot[i] += p.area;
+      for (const ph of phs) { let a = area.get(ph.id); if (!a) area.set(ph.id, a = { ph, v: new Array(m).fill(0) }); a.v[i] += p.area / phs.length; }
+    }
+  });
+  const areaOut = S.phases.filter(ph => area.has(ph.id)).map(ph => ({ key: `pa${ph.id}`, ph, label: `${ph.name} (ピーク面積から)`, color: ph.color, symbol: ph.symbol,
+    v: area.get(ph.id).v.map((a, i) => (tot[i] > 0 ? (100 * a) / tot[i] : NaN)) }));
+  return { nmf: out, area: areaOut, frac, assigned: byPh.size };
 }
 function renderSvd() {
   renderFigures(sortedSpecs(), FIG_FAM.svd); // step 7: spectra with their phase marks (needs no decomposition)
@@ -4298,7 +4335,7 @@ function renderSvdCore() {
   const R = svdModel(), sum = $("svdSum");
   renderSvdPre(R);
   const lq = $("svdSet").querySelector('[data-svdk="xMin"]'), hq = $("svdSet").querySelector('[data-svdk="xMax"]');
-  const ids = ["svdPrePlot", "svdScree", "svdComp", "svdScore", "svdMap", "nmfSpec", "nmfConc"];
+  const ids = ["svdPrePlot", "svdScree", "svdComp", "svdScore", "svdMap", "nmfSpec", "nmfConc", "phaseConc"];
   if (R.err) {
     const msg = R.err + (R.skipped.length ? ` 使えなかったもの: ${R.skipped.join(", ")}` : "");
     sum.textContent = msg; sum.style.color = "var(--warn)"; $("svdPreSum").textContent = msg; $("svdPreSum").style.color = "var(--warn)";
@@ -4369,6 +4406,25 @@ function renderSvdCore() {
     text: R.curves.map(c => c.sp.name), hovertemplate: `${nm}<br>%{text}: %{y:.4g}${frac ? " %" : ""}<extra></extra>` })),
     labels: kv(nKeys, Array.from({ length: N.k }, (_, j) => compName(j))), colors: kv(nKeys, cc), xDef: condDef, yDef: frac ? "含有率 (強度の割合 %)" : "強度 (含有量の目安)",
     kind: numAxis ? "num" : "cat", cats: sx, zeroY: true });
+  // phases against the series: NMF components added up per phase (solid), and the share of assigned peak areas (dashed)
+  const PC = phaseContent(R, N), showArea = S.svd.phArea !== false && PC.frac && PC.area.length;
+  $("phAreaOn").checked = S.svd.phArea !== false; $("phAreaOn").disabled = !PC.frac;
+  const pcT = [], pcL = {}, pcC = {}, fileNames = R.curves.map(c => c.sp.name);
+  for (const s of PC.nmf) {
+    pcT.push({ key: s.key, x: sx, y: s.v, mode: "lines+markers", type: "scatter", name: esc(s.label), line: { width: 2, color: s.color }, marker: { size: 10, symbol: s.symbol, color: s.color, line: { color: "#ffffff", width: 1 } },
+      text: fileNames, hovertemplate: `${esc(s.label)} (NMF${s.comps.length > 1 ? `: 成分 ${s.comps.map(j => j + 1).join(" + ")}` : ""})<br>%{text}: %{y:.4g}${PC.frac ? " %" : ""}<extra></extra>` });
+    pcL[s.key] = s.label; pcC[s.key] = s.color;
+  }
+  if (showArea) for (const s of PC.area) {
+    pcT.push({ key: s.key, x: sx, y: s.v, mode: "lines+markers", type: "scatter", name: esc(s.label), line: { width: 1.6, color: s.color, dash: "dash" }, marker: { size: 9, symbol: `${s.symbol}-open`, color: s.color, line: { width: 2, color: s.color } },
+      text: fileNames, hovertemplate: `${esc(s.label)}<br>%{text}: %{y:.4g} %<extra></extra>` });
+    pcL[s.key] = s.label; pcC[s.key] = s.color;
+  }
+  drawPfig({ id: "phaseConc", traces: pcT, labels: pcL, colors: pcC, xDef: condDef, yDef: PC.frac ? "含有率 (強度の割合 %)" : "強度 (含有量の目安)", kind: numAxis ? "num" : "cat", cats: sx, zeroY: true });
+  $("phaseConcNote").innerHTML = (!PC.assigned ? `<span class="warnline">④ の「相」で各成分がどの相・化合物かを選ぶと、同じ相の成分が 1 本にまとまります。</span> ` : "") +
+    (PC.frac ? (PC.area.length ? "実線は NMF (同じ相の成分の含有率の合計)、破線は各ファイルで帰属したピークの面積の合計を、帰属したピーク全体に対する割合にしたものです (複数の相に帰属したピークは等分)。2 つの方法が近いほど確かな結果です。" : "⑤ でピークを相・化合物に帰属すると、ピーク面積から求めた割合も破線で重ねられます。")
+      : "「含有率の表し方」が「強度」のときは、ピーク面積からの割合は描きません。") +
+    " どちらも強度の割合で、重量 % とは一致しません。";
   $("nmfSum").innerHTML = `純粋成分 ${N.k} 個で、元のデータを残差 <b>${sig(N.lof, 3)} %</b> で再現しています (${N.iters} 回の反復)。` +
     (N.lof > 5 ? ` <span class="warnline">残差が大きめです。成分を 1 つ増やすか、前処理 (背景・ずれ補正) を見直してください。</span>` : "") +
     (N.negPct > 2 ? ` <span class="warnline">前処理後のデータに負の値が ${sig(N.negPct, 2)} % あります (背景の引きすぎなど)。NMF では 0 として扱っています。</span>` : "") +
@@ -4418,6 +4474,16 @@ document.querySelector(".svdtoc").addEventListener("click", e => {
   const a = e.target.closest("a[href^='#']"); if (!a) return;
   e.preventDefault(); $(a.getAttribute("href").slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
 });
+$("svdComps").addEventListener("change", e => {
+  const t = e.target.closest("[data-svdcph]");
+  if (!t) return;
+  const j = +t.dataset.svdcph, a = S.svd.compPh || (S.svd.compPh = []);
+  while (a.length <= j) a.push(null);
+  a[j] = t.value === "" ? null : +t.value;
+  while (a.length && a[a.length - 1] == null) a.pop();
+  renderSvd();
+});
+$("phAreaOn").addEventListener("change", e => { S.svd.phArea = e.target.checked; renderSvd(); });
 let svdNameTimer = 0;
 $("svdComps").addEventListener("input", e => {
   const t = e.target.closest("[data-svdname]");
@@ -5011,6 +5077,12 @@ function xlSvdSheet(wb, R) {
     Array.from(R.xs, (x, t) => [x, ...R.V.slice(0, kS).map(v => v[t]), ...M.H.map(h => h[t])]));
   col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...Array.from({ length: M.k }, (_, j) => ({ h: `含有率 % ${compName(j)}`, calc: true })), ...Array.from({ length: M.k }, (_, j) => ({ h: `強度 ${compName(j)}`, calc: true }))],
     R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...Array.from(M.frac[i]), ...Array.from(M.I[i])]));
+  { // phases: NMF components added up per phase, and the share of assigned peak areas
+    const PC = phaseContent(R, M), un = PC.frac ? " %" : "";
+    col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...PC.nmf.map(s => ({ h: `${s.ph ? `相 ${s.label}` : s.label} (NMF${s.comps.length > 1 ? ` 成分 ${s.comps.map(j => j + 1).join("+")} の合計` : ""})${un}`, calc: true })),
+      ...PC.area.map(s => ({ h: `${s.label} %`, calc: true }))],
+      R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...PC.nmf.map(s => (Number.isFinite(s.v[i]) ? s.v[i] : "")), ...PC.area.map(s => (Number.isFinite(s.v[i]) ? s.v[i] : ""))]));
+  }
   const num = v => (Number.isFinite(v) ? v : "");
   if (P.rows.length) W.table(col, [{ h: "ピーク" }, { h: "平均中心", calc: true }, { h: "ファイル数" },
       ...Array.from({ length: M.k }, (_, j) => [{ h: `割合 % ${compName(j)}`, calc: true }, { h: `相関 r ${compName(j)}`, calc: true }, { h: `n ${compName(j)}`, calc: true }, { h: `p ${compName(j)}`, calc: true }]).flat(),
@@ -5169,6 +5241,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     align: SVD_ALIGN.some(([v]) => v === sv.align) ? sv.align : "none", norm: SVD_NORM.some(([v]) => v === sv.norm) ? sv.norm : "none", conc: sv.conc === "abs" ? "abs" : "frac",
     dn: SVD_DN.some(([v]) => v === sv.dn) ? sv.dn : "none", sgW: sv.sgW != null && Number.isFinite(+sv.sgW) && +sv.sgW >= 3 ? Math.min(201, Math.round(+sv.sgW)) | 1 : NaN, sgP: +sv.sgP === 3 ? 3 : 2,
     names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [],
+    compPh: Array.isArray(sv.compPh) ? sv.compPh.slice(0, 60).map(v => (v === null || v === "" || !Number.isFinite(+v) ? null : +v)) : [], phArea: sv.phArea !== false,
     tr: { by: sv.tr?.by === "phase" ? "phase" : "comp", qty: SVD_TQ.some(([v]) => v === sv.tr?.qty) ? sv.tr.qty : "area", line: sv.tr?.line !== false },
     tfigs: Object.fromEntries(Object.entries(sv.tfigs && typeof sv.tfigs === "object" ? sv.tfigs : {}).filter(([k]) => /^[cp]\d+$/.test(k)).map(([k, o]) => [k, { ...reviveTrend(o), key: k }])) };
   $("svdSet").dataset.sig = ""; $("svdComps").dataset.sig = ""; $("svdTrends").dataset.sig = "";
@@ -5716,6 +5789,8 @@ const TIP_SEL = [
   ["[data-show]", "比較画面に表示するものを切り替えます。"],
   ["[data-cols], [data-dcols]", "グラフを縦に並べるか、横に並べるかを切り替えます。"],
   ["[data-svdname]", "この成分の名前です (例: product1)。グラフの凡例・表・Excel に使われます。"],
+  ["[data-svdcph]", "この成分がどの相・化合物かを選びます。同じ相を選んだ成分は「相ごとの含有率」のグラフで 1 本に合計されます。"],
+  ["#phAreaOn", "各ファイルで、帰属したピークの面積を相ごとに合計し、その割合を破線で重ねます。NMF とは別の方法なので、照らし合わせに使えます。"],
   ["[data-svdk=k]", "グラフと表に使う成分の数です。空欄なら推定値 (IND 法) を使います。"],
   ["[data-svdk=center]", "全スペクトルの平均を引いてから解析します。試料の間で何が変わったかを見たいときに向いています。"],
   ["[data-svdk=mode]", "解析に使う強度の値 (生データ・ベースライン除去後・規格化後) を選びます。"],

@@ -458,6 +458,10 @@
         <div class="plotbox"><div class="figbar"><span class="figbar-t">純粋成分のスペクトル (縦にずらして表示。最大 = 1)</span><span class="savebar" data-target="nmfSpec" data-base="純粋成分のスペクトル"></span></div><div id="nmfSpec" class="cplot"></div><div class="pfset" data-fig="p:nmfSpec"></div></div>
         <div class="plotbox"><div class="figbar"><span class="figbar-t">含有率 (各スペクトルにどれだけ含まれるか)</span><span class="savebar" data-target="nmfConc" data-base="含有率"></span></div><div id="nmfConc" class="cplot"></div><div class="pfset" data-fig="p:nmfConc"></div></div>
       </div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">相ごとの含有率 (同じ相の成分を合計) と、ピーク面積から求めた相の割合</span>
+        <label class="c"><input type="checkbox" id="phAreaOn" checked>ピーク面積から求めた割合も重ねる (破線)</label>
+        <span class="savebar" data-target="phaseConc" data-base="相ごとの含有率"></span></div>
+        <div id="phaseConc" class="cplot"></div><p class="hint" id="phaseConcNote"></p><div class="pfset" data-fig="p:phaseConc"></div></div>
       <p class="cmp-sum" id="nmfSum"></p>
     </div>
 
