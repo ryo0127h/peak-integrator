@@ -2535,7 +2535,7 @@ function summaryData(specs) {
 }
 async function reportHTML(specs, withImg) {
   const now = new Date(), out = [];
-  out.push(`<h1>ピークフィット解析レポート</h1><p class="meta">${fmtDate(now)} 作成 · ${specs.length} ファイル · Peak Integrator</p>`);
+  out.push(`<h1>ピークフィット解析レポート</h1><p class="meta">${fmtDate(now)} 作成 · ${specs.length} ファイル · Peak Analyzer</p>`);
   if (specs.length > 1) {
     const s = summaryData(specs);
     out.push(`<section><h2>概要</h2>${htmlTable(["ファイル", axisTitle(), "R²", "基準ピーク", "基準の面積", "ピーク数"], s.list)}`);
@@ -2555,7 +2555,7 @@ async function reportHTML(specs, withImg) {
 }
 function reportMarkdown(specs) {
   const mdTable = (head, rows) => [`| ${head.join(" | ")} |`, `|${head.map(() => " --- ").join("|")}|`, ...rows.map(r => `| ${r.map(c => String(c).replace(/\|/g, "\\|")).join(" | ")} |`)].join("\n");
-  const out = [`# ピークフィット解析レポート`, ``, `${fmtDate(new Date())} 作成 · ${specs.length} ファイル · Peak Integrator`, ``];
+  const out = [`# ピークフィット解析レポート`, ``, `${fmtDate(new Date())} 作成 · ${specs.length} ファイル · Peak Analyzer`, ``];
   if (specs.length > 1) {
     const s = summaryData(specs);
     out.push(`## 概要`, ``, mdTable(["ファイル", axisTitle(), "R²", "基準ピーク", "基準の面積", "ピーク数"], s.list), ``,
@@ -3975,7 +3975,7 @@ function xlDiffSheet(wb) {
 }
 function xlSummarySheet(W, made) { // written last (it lists the other sheets), but created first so it is the first tab
   const N = xlNotes();
-  N.add("Peak Integrator 解析結果", "", true);
+  N.add("Peak Analyzer 解析結果", "", true);
   N.add("プロジェクト", PROJ.name || defaultProjName()); N.add("出力日時", fmtDate(new Date()));
   N.add("ファイル数", S.specs.length); N.add("フィット済み", S.specs.filter(s => s.fit).length); N.add("差スペクトル", S.diffs.length);
   N.gap(); N.add("■ 表の見方");
@@ -4079,7 +4079,7 @@ async function exportExcel(scope = "all", btn = $("xlsxBtn")) {
       await new Promise(r => setTimeout(r, 30));
       const ExcelJS = await loadExcelJS();
       const wb = new ExcelJS.Workbook();
-      wb.creator = "Peak Integrator"; wb.created = new Date();
+      wb.creator = "Peak Analyzer"; wb.created = new Date();
       wb.calcProperties.fullCalcOnLoad = true; // Excel recalculates every formula when the file is opened
       if (scope === "one") xlFileSheet(wb, sp);
       else if (scope === "cmp") xlCompareSheet(wb, new Map()); // on its own: the values themselves (there are no file sheets to point at)
@@ -4291,7 +4291,7 @@ function renderProjState() {
   const name = PROJ.name || (S.specs.length ? "無題のプロジェクト" : "");
   $("projState").innerHTML = name ? `${esc(name)}${PROJ.dirty ? '<span class="unsaved">● 未保存の変更あり</span>' : PROJ.savedAt ? '<span class="saved">保存済み</span>' : ""}` : "";
   $("projDot").className = "lockdot" + (PROJ.dirty ? " dirty" : PROJ.savedAt ? " open" : "");
-  document.title = name ? `${name}${PROJ.dirty ? " *" : ""} — Peak Integrator` : "Peak Integrator";
+  document.title = name ? `${name}${PROJ.dirty ? " *" : ""} — Peak Analyzer` : "Peak Analyzer";
   $("projSaveTop").disabled = !S.specs.length || PROJ.busy;
   renderProjectDialog();
 }
@@ -4302,7 +4302,7 @@ function renderProjectDialog() {
   $("projPassBox").hidden = !on || !!PROJ.pass;
   $("projPassNote").textContent = on
     ? PROJ.pass ? "このプロジェクトはパスワードで保護されています。上書き保存でも同じパスワードを使います。" : "パスワードを忘れると、このファイルは誰にも開けません。"
-    : "パスワードなし: Peak Integrator ならだれでも開けます (ほかのソフトでは中身を読めません)。";
+    : "パスワードなし: Peak Analyzer ならだれでも開けます (ほかのソフトでは中身を読めません)。";
   if (!canSave() && !$("projMsg").textContent) projSay("この画面ではファイルを保存できません。プロジェクトを開くことはできます。");
 }
 function openProjectDialog() {
@@ -4312,7 +4312,7 @@ function openProjectDialog() {
   $(PROJ.pending ? "projUnlockPass" : "projClose").focus();
 }
 const canPickOpen = () => typeof window.showOpenFilePicker === "function" && !window.claude && window.isSecureContext;
-const PINT_TYPES = [{ description: "Peak Integrator プロジェクト", accept: { "application/x-peak-integrator": [PINT_EXT] } }];
+const PINT_TYPES = [{ description: "Peak Analyzer プロジェクト", accept: { "application/x-peak-integrator": [PINT_EXT] } }];
 // save: "overwrite" writes back into the file this project came from (when the browser allows it), otherwise asks where to save
 async function saveProject(asNew) {
   if (PROJ.busy || !S.specs.length) return;
@@ -4372,10 +4372,10 @@ async function openProjectFile(file, handle = null) {
     let old = null;
     try { old = JSON.parse(TD.decode(buf)); } catch { /* not JSON */ }
     if (old?.format === "peak-integrator-project" && old.enc?.salt && old.data) { askPassword({ old, file }); return; }
-    const m = `「${file.name}」は Peak Integrator のプロジェクトファイルではありません。`;
+    const m = `「${file.name}」は Peak Analyzer のプロジェクトファイルではありません。`;
     projSay(m, true); toastSay(m); return;
   }
-  if (f.ver > PINT_VER) { const m = "新しい版の Peak Integrator で保存されたファイルです。ページを再読み込みしてから開いてください。"; projSay(m, true); toastSay(m); return; }
+  if (f.ver > PINT_VER) { const m = "新しい版の Peak Analyzer で保存されたファイルです。ページを再読み込みしてから開いてください。"; projSay(m, true); toastSay(m); return; }
   if (f.flags & 1) { askPassword({ f, file, handle }); return; }
   try { await finishOpen(await unpackPint(f, await appKey()), file, handle, null); }
   catch { const m = "ファイルが壊れているため開けませんでした。"; projSay(m, true); toastSay(m); }
@@ -5211,7 +5211,7 @@ const reportFileName = ext => `peak_report_${fmtDate(new Date()).replace(/[: ]/g
 // (the dialog remembers the last folder). It must open while the click still counts as the user's gesture, so it opens
 // first and the file is produced afterwards: `data` may be the contents, or a function that makes them.
 const SAVE_TYPES = { png: ["image/png", "PNG 画像"], svg: ["image/svg+xml", "SVG 画像"], jpg: ["image/jpeg", "JPEG 画像"],
-  html: ["text/html", "HTML ファイル"], md: ["text/markdown", "Markdown ファイル"], pint: ["application/x-peak-integrator", "Peak Integrator プロジェクト"],
+  html: ["text/html", "HTML ファイル"], md: ["text/markdown", "Markdown ファイル"], pint: ["application/x-peak-integrator", "Peak Analyzer プロジェクト"],
   xlsx: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Excel ブック"] };
 const canPickFolder = () => typeof window.showSaveFilePicker === "function" && !window.claude && window.isSecureContext;
 async function saveFile(filename, data, note, say = repStatus) {
