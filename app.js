@@ -2738,7 +2738,7 @@ document.addEventListener("click", e => {
 // and each spectrum's content W, which read as phases / compounds and their amounts. Names typed by the user belong to these.
 // tr: the peak graphs (grouped by component or by assigned phase, which quantity, joined by lines);
 // tfigs: each of those graphs' own settings, keyed "c<component index>" or "p<phase id>" ("p0" = not assigned)
-const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], compPh: [], phArea: true, reconRaw: false, conc: "frac",
+const svdDefaults = () => ({ samples: null, mode: "base", xMin: NaN, xMax: NaN, align: "none", maxShift: NaN, norm: "none", dn: "none", sgW: NaN, sgP: 2, center: true, k: NaN, kn: NaN, names: [], compPh: [], phArea: true, reconRaw: false, rcSel: "all", rcBand: true, conc: "frac",
   tr: { by: "comp", qty: "area", line: true }, tfigs: {} });
 S.svd = svdDefaults();
 // a (pure, NMF) component's display name: what the user typed (e.g. "product1"), else "成分 1"
@@ -2942,16 +2942,16 @@ function svdModel() {
   return { ...base, noise0, noise1, sgW, sgP, sgAuto, fwhmPts, xs, X, X0, M, mean, nf, lo, hi, maxS, sv, lam, pct, cum, ind, rms, U, V, scores, r, kInd, k99, k, m, n, mEff, few: mEff < 4 };
 }
 // (3) NMF by HALS (hierarchical alternating least squares) from an NNDSVD start; deterministic, cached on the data and k
-const NMF_CACHE = { key: "", res: null };
-function nmfModel(R) {
+const NMF_CACHE = new Map();
+function nmfModel(R, kOver) {
   const cfg = S.svd, m = R.m, n = R.n;
   const kAuto = Math.max(1, Math.min(m, cfg.center ? R.k + 1 : R.k)); // mean-centring removes one component: the pure ones are one more
-  const k = Number.isFinite(cfg.kn) && cfg.kn >= 1 ? Math.min(Math.round(cfg.kn), m) : kAuto;
+  const k = Number.isFinite(kOver) && kOver >= 1 ? Math.min(Math.round(kOver), m) : Number.isFinite(cfg.kn) && cfg.kn >= 1 ? Math.min(Math.round(cfg.kn), m) : kAuto;
   const X = R.X.map(r => Float64Array.from(r, v => (v > 0 ? v : 0)));
   let h = 0, xx = 0;
   for (let i = 0; i < m; i++) { const r = X[i]; for (let t = 0; t < n; t++) { xx += r[t] * r[t]; if (t % 5 === 0) h = (h * 1000003 + Math.round(r[t] * 1e6)) % 2147483647; } }
   const key = `${k}|${m}|${n}|${h}|${xx}`;
-  if (NMF_CACHE.key === key) return NMF_CACHE.res;
+  if (NMF_CACHE.has(key)) return NMF_CACHE.get(key);
   const D = svdRows(X), W = Array.from({ length: m }, () => new Float64Array(k)), H = Array.from({ length: k }, () => new Float64Array(n));
   let avg = 0; for (const r of X) for (let t = 0; t < n; t++) avg += r[t]; avg /= m * n;
   const nrm = a => Math.sqrt(a.reduce((s, v) => s + v * v, 0));
@@ -3004,7 +3004,7 @@ function nmfModel(R) {
   const I = Wo.map(r => Float64Array.from(r, (w, j) => w * area[j])), frac = I.map(r => { const s = r.reduce((a, b) => a + b, 0); return Float64Array.from(r, v => (s > 0 ? 100 * v / s : NaN)); });
   let neg = 0, tot = 0; for (const r of R.X) for (let t = 0; t < n; t++) { tot += Math.abs(r[t]); if (r[t] < 0) neg += -r[t]; }
   const res = { k, kAuto, W: Wo, H: Ho, I, frac, area, lof: xx > 0 ? 100 * Math.sqrt(err / xx) : NaN, iters: Math.min(it, 1500), negPct: tot > 0 ? 100 * neg / tot : 0 };
-  NMF_CACHE.key = key; NMF_CACHE.res = res;
+  NMF_CACHE.set(key, res); while (NMF_CACHE.size > 10) NMF_CACHE.delete(NMF_CACHE.keys().next().value);
   return res;
 }
 // a peak area in the analysis' y scale (so correlations are not driven by sample amount when the spectra are normalized)
@@ -3267,6 +3267,17 @@ function nmfRecon(R, N, raw) {
   }
   return { meas, rec, res, stat };
 }
+// the difference compared with each spectrum's own noise (σ from point-to-point differences of the measured spectrum)
+function reconStats(R, N, raw) {
+  const RC = nmfRecon(R, N, raw);
+  RC.stat.forEach((s, i) => {
+    const d = RC.res[i], sg = noiseOf(RC.meas[i]); let ss = 0, mx = 0, at = 0;
+    for (let t = 0; t < d.length; t++) { ss += d[t] * d[t]; if (Math.abs(d[t]) > mx) { mx = Math.abs(d[t]); at = t; } }
+    Object.assign(s, { sigma: sg, rmsSig: sg > 0 ? Math.sqrt(ss / d.length) / sg : NaN, maxSig: sg > 0 ? mx / sg : NaN, maxAt: R.xs[at] });
+  });
+  return RC;
+}
+const rcGrade = v => !Number.isFinite(v) ? { c: "", t: "—", s: "" } : v <= 1.5 ? { c: "rc-ok", t: "◎ ノイズ程度", s: "ok" } : v <= 3 ? { c: "rc-mid", t: "○ 小さな差が残る", s: "mid" } : { c: "rc-bad", t: "△ 説明しきれていない", s: "bad" };
 // content of each phase in each spectrum: (1) from NMF, the components given to the same phase added up (components not given a phase
 // stay as they are); (2) from the fits, the areas of the peaks assigned to each phase as a share of all assigned peak areas
 // (a peak with several phases is split equally among them). Both are shares of intensity, not weight %.
@@ -3296,6 +3307,89 @@ function phaseContent(R, N) {
   const areaOut = S.phases.filter(ph => area.has(ph.id)).map(ph => ({ key: `pa${ph.id}`, ph, label: `${ph.name} (ピーク面積から)`, color: ph.color, symbol: ph.symbol,
     v: area.get(ph.id).v.map((a, i) => (tot[i] > 0 ? (100 * a) / tot[i] : NaN)) }));
   return { nmf: out, area: areaOut, frac, assigned: byPh.size };
+}
+// step 5: is the decomposition good? measured vs rebuilt (Σ content × pure spectrum), the difference, and a verdict against the noise
+function renderRecon(R, N, o) {
+  const { labels, preKeys, preCol, kind, rev, kv } = o, raw = !!S.svd.reconRaw, RC = reconStats(R, N, raw), yU = raw ? "強度" : "強度 (前処理後)";
+  $("reconRaw").checked = raw; $("rcBand").checked = S.svd.rcBand !== false;
+  const sel = $("rcSel"), opts = `<option value="all">すべて (縦にずらして表示)</option>` + R.curves.map((c, i) => `<option value="${c.sp.id}">${labels[i]}</option>`).join("");
+  if (sel.dataset.sig !== opts) { sel.innerHTML = opts; sel.dataset.sig = opts; }
+  let si = S.svd.rcSel === "all" ? -1 : R.curves.findIndex(c => String(c.sp.id) === String(S.svd.rcSel));
+  sel.value = si >= 0 ? String(R.curves[si].sp.id) : "all";
+  const band = S.svd.rcBand !== false, bandCol = "rgba(110,122,134,0.20)";
+  const bandTrace = (key, s, name, legend) => ({ key, x: [...R.xs, ...Array.from(R.xs).reverse()], y: [...Array.from(R.xs, () => 2 * s), ...Array.from(R.xs, () => -2 * s)], mode: "lines", type: "scatter", fill: "toself",
+    fillcolor: bandCol, line: { width: 0 }, hoverinfo: "skip", name, showlegend: legend, noRange: true });
+  // verdict
+  const G = RC.stat.map(s => rcGrade(s.rmsSig)), nOk = G.filter(g => g.s === "ok").length, nMid = G.filter(g => g.s === "mid").length, nBad = G.filter(g => g.s === "bad").length;
+  const worst = RC.stat.reduce((w, s, i) => (Number.isFinite(s.rmsSig) && (w < 0 || s.rmsSig > RC.stat[w].rmsSig) ? i : w), -1);
+  const vs = nBad ? "bad" : nMid > R.m / 2 ? "mid" : "ok", vb = $("rcVerdict");
+  vb.className = `rcverdict ${vs}`;
+  vb.innerHTML = `<div class="big">${vs === "ok" ? "◎ 純粋成分 " + N.k + " 個で、実測をほぼ説明できています" : vs === "mid" ? "○ 純粋成分 " + N.k + " 個で大部分を説明できていますが、小さな差が残ります" : "△ 純粋成分 " + N.k + " 個では説明しきれていないスペクトルがあります"}</div>` +
+    `全体の残差 <b>${sig(N.lof, 3)} %</b>。差の大きさ (ノイズに対する倍率): <span class="rc-ok">◎ ${nOk} 本</span>、<span class="rc-mid">○ ${nMid} 本</span>、<span class="rc-bad">△ ${nBad} 本</span> (全 ${R.m} 本)。` +
+    (worst >= 0 && G[worst].s !== "ok" ? `<br>差がいちばん大きいのは <b>${labels[worst]}</b> (ノイズの ${sig(RC.stat[worst].rmsSig, 2)} 倍、最大の差は ${sig(RC.stat[worst].maxAt, 4)} 付近)。下の差スペクトルで、ピークの形・S 字形・うねりのどれが残っているかを見てください (「差スペクトルの読み方」)。` : "");
+  const lab = kv(preKeys, R.curves.map(c => specLabel(c.sp, "cond"))), col = kv(preKeys, preCol);
+  if (si < 0) {
+    $("rcT1").textContent = "実測 (実線) と再構成 (黒の破線)"; $("rcT2").textContent = `差スペクトル (実測 − 再構成)。点線がそれぞれの 0${band ? "、灰色の帯がノイズの幅 ±2σ" : ""}`;
+    const rT = [];
+    R.curves.forEach((c, i) => {
+      rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.meas[i]), customdata: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.4, color: preCol[i] },
+        hovertemplate: `${labels[i]} 実測<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
+      rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i]), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 1.1, color: "#000000", dash: "dash" },
+        hovertemplate: `${labels[i]} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
+    });
+    rT.push({ x: [null], y: [null], mode: "lines", type: "scatter", name: "再構成 (成分スペクトル × 含有率)", line: { width: 1.1, color: "#000000", dash: "dash" }, noRange: true, hoverinfo: "skip" });
+    drawPfig({ id: "nmfRecon", traces: rT, labels: lab, colors: col, xDef: xlabelOf(kind), yDef: `${yU}、ずらして表示`, kind: "spec", rev, stack: true });
+    const dT = [];
+    R.curves.forEach((c, i) => {
+      dT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.res[i]), customdata: Array.from(RC.res[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.3, color: preCol[i] },
+        hovertemplate: `${labels[i]} 実測 − 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
+      if (band) dT.push(bandTrace(preKeys[i], RC.stat[i].sigma, "ノイズの幅 ±2σ", false));
+      dT.push({ key: preKeys[i], x: [R.xs[0], R.xs[R.n - 1]], y: [0, 0], mode: "lines", type: "scatter", showlegend: false, hoverinfo: "skip", line: { width: 1, color: "#9aa5ad", dash: "dot" } });
+    });
+    drawPfig({ id: "nmfResid", traces: dT, labels: lab, colors: col, xDef: xlabelOf(kind), yDef: `実測 − 再構成 (${yU})、ずらして表示`, kind: "spec", rev, stack: true });
+  } else {
+    const i = si, sc = raw ? R.nf[i] || 1 : 1, L = labels[i];
+    $("rcT1").textContent = `${specLabel(R.curves[i].sp, "cond")}: 実測、再構成 (黒の破線)、成分ごとの寄与 (細線)`;
+    $("rcT2").textContent = `${specLabel(R.curves[i].sp, "cond")}: 差スペクトル (実測 − 再構成)${band ? "。灰色の帯がノイズの幅 ±2σ" : ""}`;
+    const cl = {}, cc = {};
+    const rT = [{ key: "meas", x: R.xs, y: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: "実測", line: { width: 1.6, color: preCol[i] }, hovertemplate: `${L} 実測<br>%{x:.5g}: %{y:.4g}<extra></extra>` },
+      { key: "rec", x: R.xs, y: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: "再構成 (合計)", line: { width: 1.3, color: "#000000", dash: "dash" }, hovertemplate: `${L} 再構成<br>%{x:.5g}: %{y:.4g}<extra></extra>` }];
+    cl.meas = "実測"; cc.meas = preCol[i]; cl.rec = "再構成 (合計)"; cc.rec = "#000000";
+    for (let j = 0; j < N.k; j++) {
+      const k = `c${j}`, nm = `${compName(j)} の寄与`, w = N.W[i][j];
+      rT.push({ key: k, x: R.xs, y: Array.from(N.H[j], h => w * h * sc), mode: "lines", type: "scatter", name: esc(nm), line: { width: 1, color: PALETTE[j % PALETTE.length] },
+        hovertemplate: `${esc(nm)}<br>%{x:.5g}: %{y:.4g}<extra></extra>` });
+      cl[k] = nm; cc[k] = PALETTE[j % PALETTE.length];
+    }
+    drawPfig({ id: "nmfRecon", traces: rT, labels: cl, colors: cc, xDef: xlabelOf(kind), yDef: yU, kind: "spec", rev });
+    const dT = [{ key: "res", x: R.xs, y: Array.from(RC.res[i]), mode: "lines", type: "scatter", name: "実測 − 再構成", line: { width: 1.3, color: preCol[i] }, hovertemplate: `${L} 実測 − 再構成<br>%{x:.5g}: %{y:.4g}<extra></extra>` }];
+    if (band) dT.push(bandTrace("band", RC.stat[i].sigma, "ノイズの幅 ±2σ", true));
+    dT.push({ x: [R.xs[0], R.xs[R.n - 1]], y: [0, 0], mode: "lines", type: "scatter", showlegend: false, hoverinfo: "skip", line: { width: 1, color: "#9aa5ad", dash: "dot" } });
+    drawPfig({ id: "nmfResid", traces: dT, labels: { res: "実測 − 再構成", band: "ノイズの幅 ±2σ" }, colors: { res: preCol[i], band: "#9aa5ad" }, xDef: xlabelOf(kind), yDef: `実測 − 再構成 (${yU})`, kind: "spec", rev });
+  }
+  $("reconTbl").innerHTML = `<thead><tr><th class="l">スペクトル</th><th>差の RMS<br><small>(実測に対する %)</small></th><th>差の最大<br><small>(実測の最大に対する %)</small></th><th>差の RMS ÷ ノイズ σ</th><th>差の最大 ÷ ノイズ σ</th><th>差が最大の位置</th><th class="l">判定</th></tr></thead><tbody>` +
+    R.curves.map((c, i) => { const s = RC.stat[i]; return `<tr data-rcsel="${c.sp.id}" class="${i === si ? "sel" : ""}" title="押すとこの条件だけを表示"><td class="l">${labels[i]}</td><td>${sig(s.rmsPct, 3)}</td><td>${sig(s.maxPct, 3)}</td><td>${sig(s.rmsSig, 3)}</td><td>${sig(s.maxSig, 3)}</td><td>${sig(s.maxAt, 4)}</td><td class="l ${G[i].c}">${G[i].t}</td></tr>`; }).join("") + "</tbody>";
+  const ks = `${R.m}|${R.n}|${N.k}|${N.lof}|${raw}`, kt = $("rcKTbl");
+  if (kt.dataset.sig && kt.dataset.sig !== ks) { kt.innerHTML = `<caption class="hint">設定が変わりました。もう一度「計算する」を押してください。</caption>`; kt.dataset.sig = ""; }
+  kt.dataset.cur = ks;
+}
+function runReconK() {
+  const kt = $("rcKTbl"), btn = $("rcKBtn");
+  const R = svdModel(); if (R.err) { kt.innerHTML = `<caption class="hint">${esc(R.err)}</caption>`; return; }
+  btn.disabled = true; kt.innerHTML = `<caption class="hint">計算中…</caption>`;
+  setTimeout(() => {
+    try {
+      const N0 = nmfModel(R), kMax = Math.min(R.m, Math.max(N0.k + 2, 4)), rows = [];
+      for (let k = 1; k <= kMax; k++) {
+        const N = nmfModel(R, k), RC = reconStats(R, N, false), v = RC.stat.map(s => s.rmsSig).filter(Number.isFinite).sort((a, b) => a - b);
+        rows.push({ k, lof: N.lof, med: v.length ? v[v.length >> 1] : NaN, mx: v.length ? v[v.length - 1] : NaN, ok: RC.stat.filter(s => s.rmsSig <= 1.5).length });
+      }
+      kt.innerHTML = `<thead><tr><th>純粋成分の数</th><th>全体の残差 %</th><th>前の数からの減り</th><th>差 ÷ ノイズ (中央値)</th><th>差 ÷ ノイズ (最大)</th><th>◎ の本数</th></tr></thead><tbody>` +
+        rows.map((r, i) => `<tr class="${r.k === N0.k ? "cur" : ""}"><td>${r.k}${r.k === N0.k ? " (今の設定)" : ""}</td><td>${sig(r.lof, 3)}</td><td>${i ? `${sig(rows[i - 1].lof - r.lof, 3)} ポイント` : "—"}</td><td>${sig(r.med, 3)}</td><td>${sig(r.mx, 3)}</td><td>${r.ok} / ${R.m}</td></tr>`).join("") + "</tbody>";
+      kt.dataset.sig = kt.dataset.cur || "";
+    } catch (e) { kt.innerHTML = `<caption class="hint">計算できませんでした: ${esc(String(e.message || e))}</caption>`; }
+    btn.disabled = false;
+  }, 30);
 }
 function renderSvd() {
   renderFigures(sortedSpecs(), FIG_FAM.svd); // step 7: spectra with their phase marks (needs no decomposition)
@@ -3405,32 +3499,10 @@ function renderSvdCore() {
   }
   drawPfig({ id: "phaseConc", traces: pcT, labels: pcL, colors: pcC, xDef: condDef, yDef: PC.frac ? "含有率 (強度の割合 %)" : "強度 (含有量の目安)", kind: numAxis ? "num" : "cat", cats: sx, zeroY: true });
   $("phaseConcNote").innerHTML = (!PC.assigned ? `<span class="warnline">④ の「相」で各成分がどの相・化合物かを選ぶと、同じ相の成分が 1 本にまとまります。</span> ` : "") +
-    (PC.frac ? (PC.area.length ? "実線は NMF (同じ相の成分の含有率の合計)、破線は各ファイルで帰属したピークの面積の合計を、帰属したピーク全体に対する割合にしたものです (複数の相に帰属したピークは等分)。2 つの方法が近いほど確かな結果です。" : "⑤ でピークを相・化合物に帰属すると、ピーク面積から求めた割合も破線で重ねられます。")
+    (PC.frac ? (PC.area.length ? "実線は NMF (同じ相の成分の含有率の合計)、破線は各ファイルで帰属したピークの面積の合計を、帰属したピーク全体に対する割合にしたものです (複数の相に帰属したピークは等分)。2 つの方法が近いほど確かな結果です。" : "⑥ でピークを相・化合物に帰属すると、ピーク面積から求めた割合も破線で重ねられます。")
       : "「含有率の表し方」が「強度」のときは、ピーク面積からの割合は描きません。") +
     " どちらも強度の割合で、重量 % とは一致しません。";
-  // reconstruction check: measured vs rebuilt, and their difference
-  const RC = nmfRecon(R, N, S.svd.reconRaw), yU = S.svd.reconRaw ? "強度" : "強度 (前処理後)";
-  $("reconRaw").checked = !!S.svd.reconRaw;
-  const rT = [];
-  R.curves.forEach((c, i) => {
-    rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.meas[i]), customdata: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.4, color: preCol[i] },
-      hovertemplate: `${labels[i]} 実測<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
-    rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i]), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 1.1, color: "#000000", dash: "dash" },
-      hovertemplate: `${labels[i]} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
-  });
-  rT.push({ x: [null], y: [null], mode: "lines", type: "scatter", name: "再構成 (成分スペクトル × 含有率)", line: { width: 1.1, color: "#000000", dash: "dash" }, noRange: true, hoverinfo: "skip" });
-  drawPfig({ id: "nmfRecon", traces: rT, labels: kv(preKeys, R.curves.map(c => specLabel(c.sp, "cond"))), colors: kv(preKeys, preCol),
-    xDef: xlabelOf(kind), yDef: `${yU}、ずらして表示`, kind: "spec", rev, stack: true });
-  const dT = [];
-  R.curves.forEach((c, i) => {
-    dT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.res[i]), customdata: Array.from(RC.res[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.3, color: preCol[i] },
-      hovertemplate: `${labels[i]} 実測 − 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
-    dT.push({ key: preKeys[i], x: [R.xs[0], R.xs[R.n - 1]], y: [0, 0], mode: "lines", type: "scatter", showlegend: false, hoverinfo: "skip", line: { width: 1, color: "#9aa5ad", dash: "dot" } });
-  });
-  drawPfig({ id: "nmfResid", traces: dT, labels: kv(preKeys, R.curves.map(c => specLabel(c.sp, "cond"))), colors: kv(preKeys, preCol),
-    xDef: xlabelOf(kind), yDef: `実測 − 再構成 (${yU})、ずらして表示`, kind: "spec", rev, stack: true });
-  $("reconTbl").innerHTML = `<thead><tr><th class="l">スペクトル</th><th>差の RMS (実測に対する %)</th><th>差の最大 (実測の最大に対する %)</th></tr></thead><tbody>` +
-    R.curves.map((c, i) => `<tr><td class="l">${labels[i]}</td><td>${sig(RC.stat[i].rmsPct, 3)}</td><td>${sig(RC.stat[i].maxPct, 3)}</td></tr>`).join("") + "</tbody>";
+  renderRecon(R, N, { labels, preKeys, preCol, kind, rev, kv });
   $("nmfSum").innerHTML = `純粋成分 ${N.k} 個で、元のデータを残差 <b>${sig(N.lof, 3)} %</b> で再現しています (${N.iters} 回の反復)。` +
     (N.lof > 5 ? ` <span class="warnline">残差が大きめです。成分を 1 つ増やすか、前処理 (背景・ずれ補正) を見直してください。</span>` : "") +
     (N.negPct > 2 ? ` <span class="warnline">前処理後のデータに負の値が ${sig(N.negPct, 2)} % あります (背景の引きすぎなど)。NMF では 0 として扱っています。</span>` : "") +
@@ -3491,6 +3563,10 @@ $("svdComps").addEventListener("change", e => {
 });
 $("phAreaOn").addEventListener("change", e => { S.svd.phArea = e.target.checked; renderSvd(); });
 $("reconRaw").addEventListener("change", e => { S.svd.reconRaw = e.target.checked; renderSvd(); });
+$("rcBand").addEventListener("change", e => { S.svd.rcBand = e.target.checked; renderSvd(); });
+$("rcSel").addEventListener("change", e => { S.svd.rcSel = e.target.value; renderSvd(); });
+$("reconTbl").addEventListener("click", e => { const tr = e.target.closest("tr[data-rcsel]"); if (!tr) return; S.svd.rcSel = S.svd.rcSel === tr.dataset.rcsel ? "all" : tr.dataset.rcsel; renderSvd(); });
+$("rcKBtn").addEventListener("click", runReconK);
 let svdNameTimer = 0;
 $("svdComps").addEventListener("input", e => {
   const t = e.target.closest("[data-svdname]");
@@ -3546,7 +3622,7 @@ function renderSvdTrends(R, P, N) {
   const numAxis = !!R && S.axis?.kind === "num" && R.curves.every(c => ptOf(c.sp));
   const condNote = !S.axis ? `<span class="warnline">データの条件 (横軸) がまだ決まっていないため、ファイル名で並べています。</span>`
     : R && !R.curves.every(c => ptOf(c.sp)) ? `<span class="warnline">条件の値が入っていないファイルがあるため、ラベルとして並べています。</span>` : `<span>横軸: <b>${esc(axisTitle())}</b></span>`;
-  bar.innerHTML = `<label class="f">グラフの分け方<select data-svdtr="by"><option value="comp" ${tr.by === "comp" ? "selected" : ""}>純粋成分ごと (⑤の表の「主な成分」)</option>
+  bar.innerHTML = `<label class="f">グラフの分け方<select data-svdtr="by"><option value="comp" ${tr.by === "comp" ? "selected" : ""}>純粋成分ごと (⑥の表の「主な成分」)</option>
       <option value="phase" ${tr.by === "phase" ? "selected" : ""}>帰属した相・化合物ごと</option></select></label>
     <label class="f">縦軸<select data-svdtr="qty">${SVD_TQ.map(([v, l]) => `<option value="${v}" ${tr.qty === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label class="c"><input type="checkbox" data-svdtr="line" ${tr.line ? "checked" : ""}>点を線で結ぶ</label>
@@ -3556,7 +3632,7 @@ function renderSvdTrends(R, P, N) {
     return;
   }
   const groups = svdTrendGroups(N, P), curves = R.curves;
-  if (!groups.length) { box.dataset.sig = ""; box.innerHTML = `<p class="hint">相・化合物がまだありません。⑤で追加して帰属するか、分け方を「純粋成分ごと」にしてください。</p>`; return; }
+  if (!groups.length) { box.dataset.sig = ""; box.innerHTML = `<p class="hint">相・化合物がまだありません。⑥で追加して帰属するか、分け方を「純粋成分ごと」にしてください。</p>`; return; }
   const sigKey = tr.by + "|" + groups.map(G => `${G.key}:${G.title}:${G.rows.map(o => seriesKey(o.row.g) + (o.neg ? "-" : "")).join(".")}`).join("|") + "|" + groups.map(G => (svdTrendFig(G.key).order || []).join(".")).join("|");
   if (box.dataset.sig !== sigKey) {
     box.dataset.sig = sigKey;
@@ -4087,7 +4163,9 @@ function xlSvdSheet(wb, R) {
   { const RC = nmfRecon(R, M, false);
     col = W.table(col, [{ h: `横軸 (${u})` }, ...R.curves.map(c => ({ h: `再構成 ${c.sp.name}`, calc: true })), ...R.curves.map(c => ({ h: `実測 − 再構成 ${c.sp.name}`, calc: true }))],
       Array.from(R.xs, (x, t) => [x, ...RC.rec.map(r => r[t]), ...RC.res.map(r => r[t])]));
-    col = W.table(col, [{ h: "スペクトル" }, { h: "差の RMS %", calc: true }, { h: "差の最大 %", calc: true }], R.curves.map((c, i) => [c.sp.name, RC.stat[i].rmsPct, RC.stat[i].maxPct])); }
+    const RS = reconStats(R, M, false);
+    col = W.table(col, [{ h: "スペクトル" }, { h: "差の RMS %", calc: true }, { h: "差の最大 %", calc: true }, { h: "ノイズ σ", calc: true }, { h: "差の RMS ÷ σ", calc: true }, { h: "差の最大 ÷ σ", calc: true }, { h: `差が最大の位置 (${u})`, calc: true }, { h: "判定" }],
+      R.curves.map((c, i) => { const s = RS.stat[i]; return [c.sp.name, s.rmsPct, s.maxPct, s.sigma, Number.isFinite(s.rmsSig) ? s.rmsSig : "", Number.isFinite(s.maxSig) ? s.maxSig : "", s.maxAt, rcGrade(s.rmsSig).t]; })); }
   col = W.table(col, [{ h: "スペクトル" }, { h: axisTitle() }, ...Array.from({ length: M.k }, (_, j) => ({ h: `含有率 % ${compName(j)}`, calc: true })), ...Array.from({ length: M.k }, (_, j) => ({ h: `強度 ${compName(j)}`, calc: true }))],
     R.curves.map((c, i) => [c.sp.name, ptOf(c.sp) && S.axis?.kind === "num" ? +ptOf(c.sp).v : ptText(c.sp), ...Array.from(M.frac[i]), ...Array.from(M.I[i])]));
   { // phases: NMF components added up per phase, and the share of assigned peak areas
@@ -4254,7 +4332,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     align: SVD_ALIGN.some(([v]) => v === sv.align) ? sv.align : "none", norm: SVD_NORM.some(([v]) => v === sv.norm) ? sv.norm : "none", conc: sv.conc === "abs" ? "abs" : "frac",
     dn: SVD_DN.some(([v]) => v === sv.dn) ? sv.dn : "none", sgW: sv.sgW != null && Number.isFinite(+sv.sgW) && +sv.sgW >= 3 ? Math.min(201, Math.round(+sv.sgW)) | 1 : NaN, sgP: +sv.sgP === 3 ? 3 : 2,
     names: Array.isArray(sv.names) ? sv.names.slice(0, 60).map(s => (typeof s === "string" ? s.slice(0, 60) : "")) : [],
-    compPh: Array.isArray(sv.compPh) ? sv.compPh.slice(0, 60).map(v => (v === null || v === "" || !Number.isFinite(+v) ? null : +v)) : [], phArea: sv.phArea !== false, reconRaw: sv.reconRaw === true,
+    compPh: Array.isArray(sv.compPh) ? sv.compPh.slice(0, 60).map(v => (v === null || v === "" || !Number.isFinite(+v) ? null : +v)) : [], phArea: sv.phArea !== false, reconRaw: sv.reconRaw === true, rcSel: typeof sv.rcSel === "string" ? sv.rcSel : "all", rcBand: sv.rcBand !== false,
     tr: { by: sv.tr?.by === "phase" ? "phase" : "comp", qty: SVD_TQ.some(([v]) => v === sv.tr?.qty) ? sv.tr.qty : "area", line: sv.tr?.line !== false },
     tfigs: Object.fromEntries(Object.entries(sv.tfigs && typeof sv.tfigs === "object" ? sv.tfigs : {}).filter(([k]) => /^[cp]\d+$/.test(k)).map(([k, o]) => [k, { ...reviveTrend(o), key: k }])) };
   $("svdSet").dataset.sig = ""; $("svdComps").dataset.sig = ""; $("svdTrends").dataset.sig = "";
@@ -4766,7 +4844,7 @@ const TIP_SEL = [
   ["[data-svdbact=del]", "条件に合うピークすべてから、この相・化合物の帰属だけを外します。"],
   ["[data-svdbact=reset]", "全ファイルのすべてのピークから、相・化合物の帰属を外して最初の状態に戻します (相・化合物の一覧は残ります)。直後なら「元に戻す」で戻せます。"],
   ["[data-svdbact=undo]","直前のまとめて帰属 (付ける・外す) を取り消して、その前の状態に戻します。"],
-  ["[data-svdtr=by]","グラフを純粋成分ごとに分けるか、⑤で帰属した相・化合物ごとに分けるかを選びます。"],
+  ["[data-svdtr=by]","グラフを純粋成分ごとに分けるか、⑥で帰属した相・化合物ごとに分けるかを選びます。"],
   ["[data-svdtr=qty]", "縦軸に描く量です。ピークの大きさが違うものを同じグラフで比べるなら「変化率」、位置の変化を見るなら「中心のずれ」が向いています。"],
   ["[data-svdtr=line]", "同じピークの点を横軸の順に線で結びます。"],
   ["[data-k=legendBy]", "凡例名を自動で付けるときの表記です。条件の値 (例: 24 h)、ファイル名、またはその両方を選べます。"],
@@ -4805,6 +4883,9 @@ const TIP_SEL = [
   ["[data-cols], [data-dcols]", "グラフを縦に並べるか、横に並べるかを切り替えます。"],
   ["[data-svdname]", "この成分の名前です (例: product1)。グラフの凡例・表・Excel に使われます。"],
   ["[data-svdcph]", "この成分がどの相・化合物かを選びます。同じ相を選んだ成分は「相ごとの含有率」のグラフで 1 本に合計されます。"],
+  ["#rcSel", "すべての条件を縦にずらして表示するか、1 つの条件だけを大きく表示するかを選びます。1 つだけのときは、成分ごとの寄与 (含有量 × 成分スペクトル) も細線で描きます。"],
+  ["#rcBand", "差スペクトルに、ノイズの幅 (±2σ) を灰色の帯で重ねます。差がこの帯の中に収まっていれば、ノイズ程度です。"],
+  ["#rcKBtn", "純粋成分の数を 1 から順に変えて NMF をやり直し、差の大きさを表で比べます。成分の数が足りているかを確かめられます。"],
   ["#reconRaw", "縦軸を、規格化する前の強度 (元の測定値の大きさ) に戻して表示します。前処理の背景除去とずれ補正はそのままです。"],
   ["#phAreaOn", "各ファイルで、帰属したピークの面積を相ごとに合計し、その割合を破線で重ねます。NMF とは別の方法なので、照らし合わせに使えます。"],
   ["[data-svdk=k]", "グラフと表に使う成分の数です。空欄なら推定値 (IND 法) を使います。"],

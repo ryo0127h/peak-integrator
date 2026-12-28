@@ -400,7 +400,7 @@
       <div class="btns"><button id="svdGuideBtn" type="button" aria-expanded="true" aria-controls="svdGuide">やり方を隠す</button><button id="xlsxSvd" type="button" data-xlsx="svd">特異値解析を Excel に出力</button></div>
     </div>
     <nav class="svdtoc" aria-label="特異値解析の手順">
-      <a href="#svdS1">① データ</a><a href="#svdS2">② 前処理</a><a href="#svdS3">③ 成分の数 (SVD)</a><a href="#svdS4">④ 純粋成分 (NMF)</a><a href="#svdS5">⑤ ピークの帰属</a><a href="#svdS6">⑥ ピークの変化</a><a href="#svdS7">⑦ 帰属付きスペクトル</a>
+      <a href="#svdS1">① データ</a><a href="#svdS2">② 前処理</a><a href="#svdS3">③ 成分の数 (SVD)</a><a href="#svdS4">④ 純粋成分 (NMF)</a><a href="#svdRC" class="toc-check">⑤ 解析の確認 (再構成)</a><a href="#svdS5">⑥ ピークの帰属</a><a href="#svdS6">⑦ ピークの変化</a><a href="#svdS7">⑧ 帰属付きスペクトル</a>
     </nav>
     <div class="svdguide" id="svdGuide">
       <div class="svdguide-head"><b>やり方</b><span>何本かのスペクトルが「いくつの相・化合物の混ざり具合で説明できるか」を調べ、それぞれの純粋なスペクトルと含有率を取り出します。XRD・IR・ラマン・UV-Vis など、どのスペクトルでも同じ手順です。</span></div>
@@ -409,6 +409,7 @@
         <li><b>前処理</b> ― 精度を決めるいちばん大事な段階です。背景 (ベースライン) を引き、横軸のずれをそろえ、必要なら強度の規格化とノイズ除去をします。下の「前処理後のスペクトル」で、ピークの位置がそろっているか確かめてください。</li>
         <li><b>成分の数を決める (SVD)</b> ― 特異値を対数で描いたグラフで、急に小さくなる手前までが意味のある成分です。類似度マップでは、似たスペクトルどうしが近くに並びます。</li>
         <li><b>純粋成分を取り出す (NMF)</b> ― 決めた数で、負の値を含まない「純粋成分のスペクトル」と「各スペクトルの含有率」を求めます。ピーク位置を文献値と照らして、「ZIF-8」「product1」などの名前を付けます。</li>
+        <li><b>解析がうまくいっているか確かめる</b> ― 純粋成分のスペクトル × 含有率 で各条件のスペクトルを作り直し (再構成)、実測との差スペクトルを見ます。差がノイズ程度なら、成分の数と形で実測を説明できています。</li>
         <li><b>ピークを帰属する</b> ― 各ピークの強度のうち、どの純粋成分が何 % を占めるかが表に出ます。「まとめて帰属」で一度に帰属できます。</li>
         <li><b>ピークの変化を見る</b> ― 成分 (または相) ごとに、ピークの面積や位置が条件とともにどう変わるかを描きます。</li>
         <li><b>帰属付きスペクトル</b> ― 帰属の印を付けたまま、スペクトルを重ねて比べ、図として保存します。</li>
@@ -463,16 +464,43 @@
         <span class="savebar" data-target="phaseConc" data-base="相ごとの含有率"></span></div>
         <div id="phaseConc" class="cplot"></div><p class="hint" id="phaseConcNote"></p><div class="pfset" data-fig="p:phaseConc"></div></div>
       <p class="cmp-sum" id="nmfSum"></p>
-      <h4 class="svdsub">再構成の確認: 純粋成分のスペクトル × 含有率 で各条件の XRD を作り直し、実測と比べる</h4>
-      <p class="hint">各スペクトルを「Σ (成分の含有量 × 成分のスペクトル)」で作り直します。差スペクトル (実測 − 再構成) にピークの形が残っていなければ、その成分の数と形で実測を説明できています。ピークの形が残る場所は、成分が足りないか、前処理 (背景・ずれ) が合っていない場所です。実測は前処理 (背景・ずれ補正・規格化) のあと、ノイズ除去の前の値です。
-        <label class="c"><input type="checkbox" id="reconRaw">元の強度に戻して表示 (規格化で割った値を掛け直す)</label></p>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">実測 (実線) と再構成 (黒の破線)</span><span class="savebar" data-target="nmfRecon" data-base="実測と再構成"></span></div><div id="nmfRecon" class="cplot"></div><div class="pfset" data-fig="p:nmfRecon"></div></div>
-      <div class="plotbox"><div class="figbar"><span class="figbar-t">差スペクトル (実測 − 再構成)。点線がそれぞれの 0</span><span class="savebar" data-target="nmfResid" data-base="実測と再構成の差スペクトル"></span></div><div id="nmfResid" class="cplot"></div><div class="pfset" data-fig="p:nmfResid"></div></div>
-      <div class="tblwrap"><table id="reconTbl"></table></div>
+    </div>
+
+    <div class="svdstep" id="svdRC">
+      <h3><span class="stepno">5</span>解析がうまくいっているか確かめる (再構成と差スペクトル)</h3>
+      <div class="rcexplain">
+        <div><b>① 再構成</b>④ の「純粋成分のスペクトル」と「含有率」から、各条件のスペクトルを作り直します。<br><span class="rcformula">再構成 = Σ (成分 j の含有量 × 成分 j のスペクトル)</span></div>
+        <div><b>② 差スペクトル</b>実測 − 再構成。実測は前処理 (背景・ずれ補正・規格化) のあと、ノイズ除去の前の値です。</div>
+        <div><b>③ 判定</b>差の大きさを、そのスペクトルのノイズ (σ) と比べます。<span class="rc-ok">◎ 1.5 倍以下 = ノイズ程度</span>、<span class="rc-mid">○ 3 倍以下</span>、<span class="rc-bad">△ それ以上</span>。</div>
+      </div>
+      <div class="rcverdict" id="rcVerdict"></div>
+      <div class="rcbar">
+        <label class="f">表示する条件<select id="rcSel"></select></label>
+        <label class="c"><input type="checkbox" id="rcBand" checked>ノイズの幅 (±2σ) を灰色で表示</label>
+        <label class="c"><input type="checkbox" id="reconRaw">元の強度に戻して表示 (規格化で割った値を掛け直す)</label>
+      </div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t" id="rcT1">実測 (実線) と再構成 (黒の破線)</span><span class="savebar" data-target="nmfRecon" data-base="実測と再構成"></span></div><div id="nmfRecon" class="cplot"></div><div class="pfset" data-fig="p:nmfRecon"></div></div>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t" id="rcT2">差スペクトル (実測 − 再構成)。点線がそれぞれの 0</span><span class="savebar" data-target="nmfResid" data-base="実測と再構成の差スペクトル"></span></div><div id="nmfResid" class="cplot"></div><div class="pfset" data-fig="p:nmfResid"></div></div>
+      <p class="hint">表の行を押すと、その条件だけを大きく表示します。</p>
+      <div class="tblwrap"><table id="reconTbl" class="rctbl"></table></div>
+      <details class="rcread"><summary>差スペクトルの読み方</summary>
+        <ul>
+          <li><b>ノイズだけが残る</b> (灰色の帯の中でギザギザ) → その成分の数と形で説明できています。</li>
+          <li><b>ピークの形 (山や谷) が残る</b> → 成分が足りない可能性。下の「成分の数を変えて比べる」で、1 つ増やすと消えるか確かめます。</li>
+          <li><b>S 字形 (微分のような形)</b> → ピークの位置がわずかに動いています。② の横軸のずれ補正を見直すか、位置の変化そのものが結果です。</li>
+          <li><b>なだらかなうねり・傾き</b> → 背景 (ベースライン) の引き方が合っていません。② の背景の設定や、① の解析範囲 (低角の端など) を見直します。</li>
+          <li><b>特定のピークだけ強度が合わない</b> → 選択配向など、強度比が試料ごとに変わっている可能性があります。</li>
+        </ul>
+      </details>
+      <details class="sub" id="rcKBox"><summary>成分の数を変えて比べる (成分の数が足りているかの確認)</summary>
+        <p class="hint">純粋成分の数を 1 から順に変えて NMF をやり直し、差の大きさを比べます。1 つ増やしても差がほとんど減らないなら、それ以上の成分は不要です。よい数が見つかったら、④ の「純粋成分の数」を変えてください。</p>
+        <div class="btns"><button id="rcKBtn" type="button">計算する</button></div>
+        <div class="tblwrap"><table id="rcKTbl" class="rctbl"></table></div>
+      </details>
     </div>
 
     <div class="svdstep" id="svdS5">
-      <h3><span class="stepno">5</span>ピークを相・化合物に帰属する</h3>
+      <h3><span class="stepno">6</span>ピークを相・化合物に帰属する</h3>
       <p class="hint" id="svdPeakHint"></p>
       <div class="phasebox" data-phasebox="svd"></div>
       <div class="svdbulk" id="svdBulk"></div>
@@ -481,14 +509,14 @@
 
     <div id="svdGraphs">
       <div class="svdstep" id="svdS6">
-        <h3><span class="stepno">6</span>成分ごとに、ピークの変化を見る</h3>
+        <h3><span class="stepno">7</span>成分ごとに、ピークの変化を見る</h3>
         <p class="hint">純粋成分 (または帰属した相・化合物) ごとに 1 つのグラフを作り、そこに属するピークの変化を同じグラフに描きます。横軸は「データの条件」で決めた値です。その成分の含有率と逆に動くピーク (相関が負) は破線で描きます。</p>
         <div class="svdtrbar" id="svdTrBar"></div>
         <div id="svdTrends" class="svdtrends"></div>
       </div>
       <div class="svdstep" id="svdS7">
-        <h3><span class="stepno">7</span>帰属の印を付けたスペクトルで比べる</h3>
-        <p class="hint">⑤で帰属した相・化合物の印 (点線と記号) を付けたまま、スペクトルを重ねて比べます。設定は「全データ比較解析」のスペクトルの図と同じです。</p>
+        <h3><span class="stepno">8</span>帰属の印を付けたスペクトルで比べる</h3>
+        <p class="hint">⑥で帰属した相・化合物の印 (点線と記号) を付けたまま、スペクトルを重ねて比べます。設定は「全データ比較解析」のスペクトルの図と同じです。</p>
         <div id="sfList" class="figlist"></div>
         <div class="btns"><button id="sfigAdd" type="button">＋ 図を追加</button></div>
       </div>
