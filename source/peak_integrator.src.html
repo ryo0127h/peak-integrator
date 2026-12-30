@@ -2464,7 +2464,7 @@ function renderTrend(qty, fitted, groups) {
 }
 // the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 12, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], styles: {}, open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 18, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], styles: {}, open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 // the graphs without a card of their own (the file page and SVD steps 2–4) keep the same kind of settings, keyed by their plot id
 const pfigDefaults = () => ({ ...trendDefaults(), xDir: "auto", offset: true, gapMode: "pack", gap: NaN, stack: [], gaps: {}, phSize: NaN, phScale: NaN });
@@ -2552,7 +2552,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({}), ti
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 12, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto", phSize: NaN, phScale: NaN,
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 18, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto", phSize: NaN, phScale: NaN,
   legendPos: "right", legendBy: "cond", names: {}, order: [], styles: {}, open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
@@ -2610,7 +2610,7 @@ const legendRows = (rows, st) => rows.map(([k, label, color, ph], i, all) => `<l
 const FIG_NUM = ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], FIG_BOOL = ["xAuto", "yAuto", "grid", "legend", "offset", "showRef", "showPhase"];
 // text size (px, on screen and in saved images) and the size of a saved image (px; empty = as on screen)
 const FIG_SIZE = ["fontSize", "expW", "expH", "viewW", "viewH"];
-const fontOf = f => (Number.isFinite(f.fontSize) && f.fontSize >= 6 && f.fontSize <= 48 ? f.fontSize : 12);
+const fontOf = f => (Number.isFinite(f.fontSize) && f.fontSize >= 6 && f.fontSize <= 48 ? f.fontSize : 18);
 // title, ticks/legend and margins follow the base text size
 function figText(f) {
   const fs = fontOf(f), k = fs / 12;
@@ -2941,7 +2941,7 @@ onGraphs("change", e => {
       t.value = Number.isFinite(f[k]) ? f[k] : ""; f.yAuto = true;
     } else if (FIG_SIZE.includes(k)) {
       const v = parseFloat(t.value);
-      f[k] = k === "fontSize" ? (v >= 6 && v <= 48 ? v : 12) : v >= 100 && v <= 6000 ? v : NaN;
+      f[k] = k === "fontSize" ? (v >= 6 && v <= 48 ? v : 18) : v >= 100 && v <= 6000 ? v : NaN;
       t.value = Number.isFinite(f[k]) ? f[k] : "";
     } else if (FIG_NUM.includes(k)) { f[k] = parseFloat(t.value); f[k.startsWith("x") ? "xAuto" : "yAuto"] = false; }
     else { f[k] = t.value.trim(); if (k === "mode") f.yAuto = true; } // a new scale needs a fresh automatic y range
