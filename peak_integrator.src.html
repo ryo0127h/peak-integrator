@@ -455,6 +455,9 @@ body.fmt-on .fmt-sel { outline: 2px solid #1f5f7a; outline-offset: 2px; border-r
 body.fmt-on .js-plotly-plot { cursor: pointer; }
 .fmt-flash { animation: fmtflash 1.4s ease-out; }
 @keyframes fmtflash { 0% { background: #fff1b8; } 100% { background: transparent; } }
+.schbox { display: grid; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.schformula { display: grid; gap: 2px; font-size: 15px; } .schformula small { font-size: 12px; color: var(--muted); }
+.schset { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 14px; align-items: end; }
 .lstyle { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
 .lstyle input[type=color] { width: 30px; height: 24px; padding: 1px 2px; border: 1px solid var(--line, #c9d2d9); border-radius: 4px; background: #fff; cursor: pointer; }
 .lstyle select { padding: 2px 4px; font-size: 12px; max-width: 96px; }
@@ -898,6 +901,31 @@ body.fmt-on .js-plotly-plot { cursor: pointer; }
         <details class="ovset" id="trendSet"></details>
       </article>
       <div id="figList" class="figlist"></div>
+    </div>
+
+    <div class="schbox" id="schBox">
+      <div class="tblhead"><h2>ピーク幅と結晶子サイズ (シェラーの式)</h2></div>
+      <p class="hint">選んだピークの幅 (フィットで求めた半値全幅など) から、シェラーの式で結晶子サイズを求めます。各ファイルのピークは上の表と同じく中心位置でそろえています。XRD (横軸 2θ) のファイルだけが対象です。</p>
+      <div class="schformula"><span class="rcformula">D = K λ / (β cos θ)</span>
+        <small>D: 結晶子サイズ、K: 形状因子、λ: X 線の波長、β: ピーク幅 (ラジアン、装置の広がりを補正した値)、θ: ブラッグ角 (= 2θ / 2)</small></div>
+      <div class="schset" id="schSet">
+        <label class="f">X 線の波長 λ<select id="schLamSel">
+          <option value="1.5406">Cu Kα1 (1.5406 Å)</option><option value="1.5418">Cu Kα 平均 (1.5418 Å)</option><option value="1.7890">Co Kα1 (1.7890 Å)</option>
+          <option value="0.7093">Mo Kα1 (0.7093 Å)</option><option value="custom">その他 (入力)</option></select></label>
+        <label class="f" id="schLamBox">λ (Å)<input id="schLam" type="number" step="any" min="0.1" max="5"></label>
+        <label class="f">形状因子 K<input id="schK" type="number" step="any" min="0.5" max="2" placeholder="0.9"></label>
+        <label class="f">ピーク幅 β の種類<select id="schW"><option value="fwhm">半値全幅 (FWHM)</option><option value="int">積分幅 (面積 ÷ 高さ)</option></select></label>
+        <label class="f">装置による広がり (°, 2θ)<input id="schInst" type="number" step="any" min="0" placeholder="0 (補正しない)"></label>
+        <label class="f">補正のしかた<select id="schCorr"><option value="gauss">二乗で引く β² = β観測² − β装置² (ガウス型)</option><option value="lorentz">そのまま引く β = β観測 − β装置 (ローレンツ型)</option></select></label>
+      </div>
+      <p class="hint">装置による広がりは、結晶子が十分大きい標準試料 (Si、LaB₆ など) を同じ条件で測ったときの幅です。空欄 (0) のままだと補正しないため、結晶子サイズは小さめ (下限) に出ます。おおよそ 100 nm を超える結晶子は、幅が装置の広がりに近くなり正しく求められません。</p>
+      <div class="trendpick"><span class="tp-label">計算するピーク <span class="hint">(押して追加・解除)</span></span><div class="chips" id="schChips"></div></div>
+      <p class="cmp-sum" id="schSum"></p>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">結晶子サイズ (またはピーク幅) の変化</span>
+        <span class="seg rcseg" role="group" aria-label="縦軸" id="schY"><button type="button" data-v="size">結晶子サイズ</button><button type="button" data-v="width">ピーク幅</button></span>
+        <span class="savebar" data-target="schPlot" data-base="結晶子サイズ"></span></div>
+        <div id="schPlot" class="cplot"></div><div class="placeholder" id="schEmpty" hidden></div><div class="pfset" data-fig="p:schPlot"></div></div>
+      <div class="tblwrap"><table id="schTbl" class="rctbl"></table></div>
     </div>
   </section>
 
@@ -2291,7 +2319,72 @@ function renderCompare(keepStatus = false) {
   renderTrendChips(groups, fitted);
   renderTrend(qty, fitted, groups);
   renderFigures(specs);
+  renderSch(groups, fitted);
 }
+// crystallite size by the Scherrer equation for each chosen peak in each fitted XRD file
+// β (rad) = instrument-corrected width; D = K λ / (β cos θ); the width's standard error comes from the fit (FWHM) or from the area and height (integral breadth)
+function schRows(groups, fitted) {
+  const C = S.sch, rows = [], chosen = groups.filter(g => C.keys.includes(seriesKey(g)));
+  for (const g of chosen) for (const sp of fitted) {
+    const p = g.map.get(sp.id); if (!p) continue;
+    const xrd = sp.kind === "xrd";
+    let bo, ebo;
+    if (C.wtype === "int") { bo = p.h > 0 ? p.area / p.h : NaN; ebo = Number.isFinite(bo) ? bo * Math.hypot((p.areaErr || 0) / p.area, (p.eh || 0) / p.h) : NaN; }
+    else { bo = p.w; ebo = Number.isFinite(p.ew) ? p.ew : NaN; }
+    const bi = Number.isFinite(C.inst) ? C.inst : 0;
+    let b = NaN, db = NaN, note = "";
+    if (!(bo > 0)) note = "幅を求められません";
+    else if (bo <= bi) note = "装置の広がり以下";
+    else if (C.corr === "lorentz") { b = bo - bi; db = 1; }
+    else { b = Math.sqrt(bo * bo - bi * bi); db = bo / b; }
+    const th = p.c / 2 * Math.PI / 180, br = b * Math.PI / 180;
+    const D = xrd && br > 0 ? C.K * C.lam / (br * Math.cos(th)) / 10 : NaN; // Å → nm
+    const eb = Number.isFinite(ebo) ? ebo * db : NaN, eD = Number.isFinite(D) && Number.isFinite(eb) ? D * eb / b : NaN;
+    rows.push({ g, sp, p, tt: p.c, bo, ebo, b, eb, D, eD, note: !xrd ? "XRD ではありません" : note });
+  }
+  return { rows, chosen };
+}
+function renderSch(groups, fitted) {
+  const C = S.sch;
+  const sel = $("schLamSel"), known = [...sel.options].some(o => o.value !== "custom" && Math.abs(+o.value - C.lam) < 1e-6);
+  if (document.activeElement !== sel) sel.value = known && !C.lamCustom ? [...sel.options].find(o => o.value !== "custom" && Math.abs(+o.value - C.lam) < 1e-6).value : "custom";
+  $("schLamBox").hidden = sel.value !== "custom";
+  if (document.activeElement !== $("schLam")) $("schLam").value = C.lam;
+  if (document.activeElement !== $("schK")) $("schK").value = C.K;
+  $("schW").value = C.wtype; $("schCorr").value = C.corr;
+  if (document.activeElement !== $("schInst")) $("schInst").value = Number.isFinite(C.inst) ? C.inst : "";
+  $("schY").querySelectorAll("button").forEach(b => { const on = b.dataset.v === C.y; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+  $("schChips").innerHTML = groups.length ? groups.map((g, k) => `<label class="chip"><input type="checkbox" data-schg="${esc(seriesKey(g))}" ${C.keys.includes(seriesKey(g)) ? "checked" : ""}>
+      <span class="sw2" style="background:${PALETTE[k % PALETTE.length]}"></span>${esc(groupLabel(g))}<span class="err">${g.map.size}/${fitted.length}</span></label>`).join("") : '<span class="hint">フィット済みのファイルがありません。</span>';
+  const { rows, chosen } = schRows(groups, fitted), size = C.y === "size";
+  const nonX = fitted.filter(sp => sp.kind !== "xrd").length;
+  $("schSum").innerHTML = !chosen.length ? "計算するピークを上から選んでください (例: 12.58° のピーク)。" :
+    `λ = ${sig(C.lam, 5)} Å、K = ${sig(C.K, 3)}、幅 = ${C.wtype === "int" ? "積分幅" : "半値全幅"}、装置の広がり ${Number.isFinite(C.inst) && C.inst > 0 ? `${sig(C.inst, 3)}° を${C.corr === "gauss" ? "二乗で" : "そのまま"}引いています` : "は補正していません (サイズは下限)"}。` +
+    (rows.some(r => r.D > 100) ? ` <span class="warnline">100 nm を超える値は、幅が装置の広がりに近く、確かではありません。</span>` : "") +
+    (nonX ? ` <span class="warnline">XRD でないファイル ${nonX} 本は計算していません。</span>` : "");
+  // graph: one curve per peak, against the data condition (or the file)
+  const numAx = S.axis?.kind === "num", traces = [], labels = {}, colors = {};
+  const xOf = sp => { const pt = ptOf(sp); return pt ? (numAx ? pt.v : pt.label) : sp.name; };
+  const anyPt = rows.some(r => ptOf(r.sp)), useNum = numAx && anyPt;
+  chosen.forEach(g => {
+    const k = seriesKey(g), col = PALETTE[groups.indexOf(g) % PALETTE.length];
+    const rs = rows.filter(r => r.g === g && (!useNum || ptOf(r.sp))).sort((a, b) => (ptOf(a.sp)?.v ?? 0) - (ptOf(b.sp)?.v ?? 0));
+    const vs = rs.map(r => (size ? r.D : r.bo)), es = rs.map(r => (size ? r.eD : r.ebo));
+    labels[k] = `${groupLabel(g)}°`; colors[k] = col;
+    traces.push({ key: k, x: rs.map(r => xOf(r.sp)), y: vs.map(v => (Number.isFinite(v) ? v : null)), mode: "lines+markers", type: "scatter", name: esc(labels[k]),
+      line: { width: 1.6, color: col }, marker: { size: 9, color: col }, error_y: { type: "data", array: es.map(e => (Number.isFinite(e) ? e : 0)), visible: true, color: col, thickness: 1, width: 3 },
+      customdata: rs.map(r => esc(r.sp.name)), hovertemplate: `%{customdata}<br>${esc(labels[k])}: %{y:.4g}${size ? " nm" : "°"}<extra></extra>` });
+  });
+  const empty = !traces.length || !rows.some(r => Number.isFinite(size ? r.D : r.bo));
+  $("schPlot").hidden = empty; $("schEmpty").hidden = !empty;
+  $("schEmpty").textContent = !chosen.length ? "計算するピークを選ぶと、ここにグラフが出ます。" : "計算できる値がありません。";
+  if (empty) Plotly.purge("schPlot");
+  else drawPfig({ id: "schPlot", traces, labels, colors, xDef: useNum ? axisTitle() : S.axis ? axisTitle() : "ファイル", yDef: size ? "結晶子サイズ D (nm)" : `ピーク幅 β (°, ${C.wtype === "int" ? "積分幅" : "FWHM"}、補正前)`,
+    kind: useNum ? "num" : "cat", cats: useNum ? undefined : [...new Set(rows.map(r => xOf(r.sp)))], zeroY: size });
+  $("schTbl").innerHTML = !rows.length ? "" : `<thead><tr><th class="l">ファイル</th><th class="l">${esc(axisTitle())}</th><th class="l">ピーク</th><th>2θ (°)</th><th>β 観測 (°)</th><th>β 補正後 (°)</th><th>D (nm)</th><th>± (nm)</th><th class="l">備考</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td class="l">${esc(r.sp.name)}</td><td class="l">${esc(ptText(r.sp))}</td><td class="l">${esc(groupLabel(r.g))}</td><td>${sig(r.tt, 5)}</td><td>${sig(r.bo, 3)}${Number.isFinite(r.ebo) ? ` <span class="err">±${sig(r.ebo, 2)}</span>` : ""}</td><td>${sig(r.b, 3)}</td><td><b>${sig(r.D, 3)}</b></td><td>${sig(r.eD, 2)}</td><td class="l">${esc(r.note)}</td></tr>`).join("") + "</tbody>";
+}
+const schRedraw = () => { renderSch(S.lastGroups || compareModel().groups, sortedSpecs().filter(s => s.fit)); scheduleAutosave(); };
 // every peak found in any compared file is offered here; picking one adds it for every file on the axis (files without it count as 0)
 function renderTrendChips(groups, fitted) {
   const axisOK = !!S.axis && S.specs.some(sp => ptOf(sp));
@@ -2376,6 +2469,15 @@ S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 // the graphs without a card of their own (the file page and SVD steps 2–4) keep the same kind of settings, keyed by their plot id
 const pfigDefaults = () => ({ ...trendDefaults(), xDir: "auto", offset: true, gapMode: "pack", gap: NaN, stack: [], gaps: {}, phSize: NaN, phScale: NaN });
 S.pfigs = {};
+// crystallite size: wavelength (Å), shape factor, kind of width, instrumental broadening (° 2θ) and how it is removed, chosen peaks (group keys)
+const schDefaults = () => ({ lam: 1.5406, lamCustom: false, K: 0.9, wtype: "fwhm", inst: NaN, corr: "gauss", keys: [], y: "size" });
+S.sch = schDefaults();
+function reviveSch(v) {
+  v = v && typeof v === "object" ? v : {};
+  const num = (x, lo, hi, d) => (x !== null && x !== "" && Number.isFinite(+x) && +x >= lo && +x <= hi ? +x : d);
+  return { lam: num(v.lam, 0.1, 5, 1.5406), lamCustom: v.lamCustom === true, K: num(v.K, 0.5, 2, 0.9), wtype: v.wtype === "int" ? "int" : "fwhm", inst: num(v.inst, 0, 5, NaN), corr: v.corr === "lorentz" ? "lorentz" : "gauss",
+    keys: Array.isArray(v.keys) ? v.keys.map(String).slice(0, 200) : [], y: v.y === "width" ? "width" : "size" };
+}
 const pfigOf = id => S.pfigs[id] || (S.pfigs[id] = { ...pfigDefaults(), legendPos: id === "plot" ? "tr" : "right" });
 const pfigKey = f => Object.keys(S.pfigs).find(k => S.pfigs[k] === f);
 const isPfig = f => !!f && pfigKey(f) !== undefined;
@@ -2787,9 +2889,9 @@ const figOf = el => { const id = el.closest("[data-fig]")?.dataset.fig;
   return S.figs.find(f => f.id === +id); };
 const isDfig = f => S.dfigs.includes(f);
 const isTfig = f => !!f && Object.values(S.svd.tfigs || {}).includes(f);
-const redrawFig = f => (isPfig(f) ? (pfigKey(f) === "plot" ? renderSpec({ skipTable: true }) : renderSvd()) : f === S.trendFig ? renderCompare() : isDfig(f) ? renderDiff() : isSfig(f) || isTfig(f) ? renderSvd() : renderFigures(sortedSpecs()));
+const redrawFig = f => (isPfig(f) ? (pfigKey(f) === "plot" ? renderSpec({ skipTable: true }) : pfigKey(f) === "schPlot" ? schRedraw() : renderSvd()) : f === S.trendFig ? renderCompare() : isDfig(f) ? renderDiff() : isSfig(f) || isTfig(f) ? renderSvd() : renderFigures(sortedSpecs()));
 // viewSvd holds svdGraphs (steps 6–7) and the graphs of steps 2–4; the file page holds its own graph's settings
-const onGraphs = (type, fn, capture) => ["cmpGraphs", "diffGraphs", "viewSvd", "plotSet"].forEach(id => $(id).addEventListener(type, fn, capture));
+const onGraphs = (type, fn, capture) => ["cmpGraphs", "diffGraphs", "viewSvd", "plotSet", "schBox"].forEach(id => $(id).addEventListener(type, fn, capture));
 $("figAdd").addEventListener("click", () => {
   S.figs.push({ id: S.nextFigId++, ...figDefaults(), open: true });
   renderFigures(sortedSpecs());
@@ -4918,6 +5020,14 @@ $("rcBand").addEventListener("change", e => { S.svd.rcBand = e.target.checked; r
 $("rcSel").addEventListener("change", e => { S.svd.rcSel = e.target.value; renderSvd(); });
 $("reconTbl").addEventListener("click", e => { const tr = e.target.closest("tr[data-rcsel]"); if (!tr) return; S.svd.rcSel = S.svd.rcSel === tr.dataset.rcsel ? "all" : tr.dataset.rcsel; renderSvd(); });
 $("rcKBtn").addEventListener("click", runReconK);
+$("schChips").addEventListener("change", e => { const k = e.target.dataset.schg; if (k == null) return; const s = new Set(S.sch.keys); e.target.checked ? s.add(k) : s.delete(k); S.sch.keys = [...s]; schRedraw(); });
+$("schLamSel").addEventListener("change", e => { S.sch.lamCustom = e.target.value === "custom"; if (e.target.value !== "custom") S.sch.lam = +e.target.value; $("schLamBox").hidden = e.target.value !== "custom"; schRedraw(); });
+$("schLam").addEventListener("change", e => { const v = parseFloat(e.target.value); if (v >= 0.1 && v <= 5) S.sch.lam = v; schRedraw(); });
+$("schK").addEventListener("change", e => { const v = parseFloat(e.target.value); S.sch.K = v >= 0.5 && v <= 2 ? v : 0.9; schRedraw(); });
+$("schW").addEventListener("change", e => { S.sch.wtype = e.target.value; schRedraw(); });
+$("schCorr").addEventListener("change", e => { S.sch.corr = e.target.value; schRedraw(); });
+$("schInst").addEventListener("change", e => { const v = parseFloat(e.target.value); S.sch.inst = v >= 0 && v <= 5 ? v : NaN; schRedraw(); });
+$("schY").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; S.sch.y = b.dataset.v; pfigOf("schPlot").yAuto = true; schRedraw(); });
 if (uiPref("fmt") === "1") setTimeout(() => fmtToggle(true), 0);
 $("rcPair").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; S.svd.rcPair = b.dataset.v; pfigOf("nmfRecon").yAuto = true; renderSvd(); });
 $("rcGap").addEventListener("change", e => { const v = e.target.value.trim(); S.svd.rcGap = v === "" || !(+v >= 0) ? NaN : +v; pfigOf("nmfRecon").yAuto = true; renderSvd(); });
@@ -5374,6 +5484,7 @@ function xlCompareSheet(wb, refs) {
   N.add("ピークの列", "中心位置で対応づけた同じピーク");
   N.add("0", "そのファイルで検出されなかったピーク");
   N.add("右の表", "全ピークの一覧 (1 行 1 ピーク)");
+  if (S.sch.keys.length) N.add("いちばん右の表", `結晶子サイズ (シェラーの式 D = Kλ / (β cos θ)、K = ${S.sch.K}、λ = ${S.sch.lam} Å)`);
   W.info(N.rows);
   if (!fitted.length) { W.finish(); return; }
   const link = (addr, v) => (addr ? { f: addr, v } : v);
@@ -5403,7 +5514,13 @@ function xlCompareSheet(wb, refs) {
         link(a?.pct, 100 * p.area / F.sum), r ? link(a?.ratio, r.r) : "", r ? link(a?.eratio, r.e) : "", p.id === sp.refId ? "基準" : "", phaseNames(sp, p.id)]);
     }
   }
-  W.table(next, lcols, lrows);
+  const after = W.table(next, lcols, lrows);
+  { // crystallite sizes of the chosen peaks
+    const { rows: sr } = schRows(groups, fitted), C = S.sch;
+    if (sr.length) W.table(after, [{ h: "ファイル" }, { h: axisTitle() }, { h: "ピーク列" }, { h: "2θ (°)", calc: true }, { h: `β 観測 (°, ${C.wtype === "int" ? "積分幅" : "FWHM"})`, calc: true }, { h: "β 観測 ±", calc: true },
+      { h: `β 補正後 (°, 装置 ${Number.isFinite(C.inst) ? C.inst : 0}°, ${C.corr === "gauss" ? "二乗で引く" : "そのまま引く"})`, calc: true }, { h: `結晶子サイズ D (nm, K=${C.K}, λ=${C.lam} Å)`, calc: true }, { h: "D ± (nm)", calc: true }, { h: "備考" }],
+      sr.map(r => [r.sp.name, ptText(r.sp), groupLabel(r.g), r.tt, r.bo, Number.isFinite(r.ebo) ? r.ebo : "", Number.isFinite(r.b) ? r.b : "", Number.isFinite(r.D) ? r.D : "", Number.isFinite(r.eD) ? r.eD : "", r.note]));
+  }
   W.finish();
 }
 // the differences: definitions and coefficient cells on the left, then each difference (in every y scale a difference graph uses)
@@ -5587,7 +5704,7 @@ const PROJ_APP = "peak-integrator", PROJ_V = 1;
 function snapshotProject() {
   return { app: PROJ_APP, v: PROJ_V, savedAt: new Date().toISOString(),
     view: S.view, activeId: S.activeId, axis: S.axis, sel: [...S.sel], lineKeys: [...S.lineKeys], figs: S.figs, trendFig: S.trendFig, layout: S.cmpLayout, gref: S.gref,
-    diffs: S.diffs, dfigs: S.dfigs, diffLayout: S.diffLayout, phases: S.phases, showPhase: S.showPhase, svd: S.svd, sfigs: S.sfigs, pfigs: S.pfigs,
+    diffs: S.diffs, dfigs: S.dfigs, diffLayout: S.diffLayout, phases: S.phases, showPhase: S.showPhase, svd: S.svd, sfigs: S.sfigs, pfigs: S.pfigs, sch: S.sch,
     ui: { gtol: $("gtol").value, ctol: $("ctol").value, bRefTol: $("bRefTol").value, qty: $("qty").value, showErr: $("showErr").checked },
     specs: S.specs.map(sp => ({ id: sp.id, name: sp.name, kind: sp.kind, meta: sp.meta, colNames: sp.colNames,
       cols: sp.cols.map(c => Array.from(c, v => (Number.isFinite(v) ? v : null))), ycol: sp.ycol, pt: sp.pt, st: sp.st,
@@ -5679,6 +5796,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
   for (const sp of S.specs) for (const p of sp.peaks) { p.phases = (Array.isArray(p.phases) ? p.phases.map(Number) : []).filter(id => phIds.has(id)); if (!p.phases.length) delete p.phases; }
   S.showPhase = P.showPhase !== false;
   S.pfigs = Object.fromEntries(Object.entries(P.pfigs && typeof P.pfigs === "object" ? P.pfigs : {}).map(([k, v]) => [k, revivePfig(v)]));
+  S.sch = reviveSch(P.sch);
   document.querySelectorAll(".pfset").forEach(el => { el.dataset.sig = ""; });
   const sv = P.svd || {};
   SVDB.undo = null;
@@ -6243,6 +6361,12 @@ const TIP_SEL = [
   ["[data-swid]", "この曲線の線の太さ (px) です。空欄なら自動です。"],
   ["[data-sall=solid]", "このグラフのすべての曲線を実線にします。"],
   ["[data-sall=reset]", "このグラフのすべての曲線の色・種類・太さを自動に戻します。"],
+  ["#schLamSel", "測定に使った X 線の波長です。Cu 管球なら Cu Kα1 (1.5406 Å) が一般的です。"],
+  ["#schK", "シェラーの式の形状因子 K です。球形の結晶子で 0.89〜0.94 程度、一般に 0.9 を使います。積分幅を使うときは 1 とすることもあります。"],
+  ["#schW", "ピーク幅として、フィットで求めた半値全幅 (FWHM) を使うか、積分幅 (面積 ÷ 高さ) を使うかを選びます。"],
+  ["#schInst", "装置による広がり (標準試料の幅、° 2θ) を入れると、観測した幅から差し引いてから結晶子サイズを計算します。"],
+  ["#schCorr", "装置の広がりの引き方です。ガウス型のピークでは二乗で引き、ローレンツ型ではそのまま引きます。迷ったら二乗で引く方 (よく使われる方) にしてください。"],
+  ["#schY", "グラフの縦軸を、結晶子サイズ (nm) にするか、観測したピーク幅 (°) にするかを選びます。"],
   ["#fmtBtn", "右側に書式設定のパネルを開きます。グラフを押すとそのグラフの設定が出て、曲線・凡例を押せばその線、軸を押せば軸、タイトルを押せば文字の設定に移ります。"],
   ["#rcSel", "すべての条件を縦にずらして表示するか、1 つの条件だけを大きく表示するかを選びます。1 つだけのときは、成分ごとの寄与 (含有量 × 成分スペクトル) も細線で描きます。"],
   ["#rcBand", "差スペクトルに、ノイズの幅 (±2σ) を灰色の帯で重ねます。差がこの帯の中に収まっていれば、ノイズ程度です。"],

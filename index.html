@@ -378,6 +378,31 @@
       </article>
       <div id="figList" class="figlist"></div>
     </div>
+
+    <div class="schbox" id="schBox">
+      <div class="tblhead"><h2>ピーク幅と結晶子サイズ (シェラーの式)</h2></div>
+      <p class="hint">選んだピークの幅 (フィットで求めた半値全幅など) から、シェラーの式で結晶子サイズを求めます。各ファイルのピークは上の表と同じく中心位置でそろえています。XRD (横軸 2θ) のファイルだけが対象です。</p>
+      <div class="schformula"><span class="rcformula">D = K λ / (β cos θ)</span>
+        <small>D: 結晶子サイズ、K: 形状因子、λ: X 線の波長、β: ピーク幅 (ラジアン、装置の広がりを補正した値)、θ: ブラッグ角 (= 2θ / 2)</small></div>
+      <div class="schset" id="schSet">
+        <label class="f">X 線の波長 λ<select id="schLamSel">
+          <option value="1.5406">Cu Kα1 (1.5406 Å)</option><option value="1.5418">Cu Kα 平均 (1.5418 Å)</option><option value="1.7890">Co Kα1 (1.7890 Å)</option>
+          <option value="0.7093">Mo Kα1 (0.7093 Å)</option><option value="custom">その他 (入力)</option></select></label>
+        <label class="f" id="schLamBox">λ (Å)<input id="schLam" type="number" step="any" min="0.1" max="5"></label>
+        <label class="f">形状因子 K<input id="schK" type="number" step="any" min="0.5" max="2" placeholder="0.9"></label>
+        <label class="f">ピーク幅 β の種類<select id="schW"><option value="fwhm">半値全幅 (FWHM)</option><option value="int">積分幅 (面積 ÷ 高さ)</option></select></label>
+        <label class="f">装置による広がり (°, 2θ)<input id="schInst" type="number" step="any" min="0" placeholder="0 (補正しない)"></label>
+        <label class="f">補正のしかた<select id="schCorr"><option value="gauss">二乗で引く β² = β観測² − β装置² (ガウス型)</option><option value="lorentz">そのまま引く β = β観測 − β装置 (ローレンツ型)</option></select></label>
+      </div>
+      <p class="hint">装置による広がりは、結晶子が十分大きい標準試料 (Si、LaB₆ など) を同じ条件で測ったときの幅です。空欄 (0) のままだと補正しないため、結晶子サイズは小さめ (下限) に出ます。おおよそ 100 nm を超える結晶子は、幅が装置の広がりに近くなり正しく求められません。</p>
+      <div class="trendpick"><span class="tp-label">計算するピーク <span class="hint">(押して追加・解除)</span></span><div class="chips" id="schChips"></div></div>
+      <p class="cmp-sum" id="schSum"></p>
+      <div class="plotbox"><div class="figbar"><span class="figbar-t">結晶子サイズ (またはピーク幅) の変化</span>
+        <span class="seg rcseg" role="group" aria-label="縦軸" id="schY"><button type="button" data-v="size">結晶子サイズ</button><button type="button" data-v="width">ピーク幅</button></span>
+        <span class="savebar" data-target="schPlot" data-base="結晶子サイズ"></span></div>
+        <div id="schPlot" class="cplot"></div><div class="placeholder" id="schEmpty" hidden></div><div class="pfset" data-fig="p:schPlot"></div></div>
+      <div class="tblwrap"><table id="schTbl" class="rctbl"></table></div>
+    </div>
   </section>
 
   <!-- ===== difference spectra ===== -->

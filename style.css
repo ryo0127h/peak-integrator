@@ -453,6 +453,9 @@ body.fmt-on .fmt-sel { outline: 2px solid #1f5f7a; outline-offset: 2px; border-r
 body.fmt-on .js-plotly-plot { cursor: pointer; }
 .fmt-flash { animation: fmtflash 1.4s ease-out; }
 @keyframes fmtflash { 0% { background: #fff1b8; } 100% { background: transparent; } }
+.schbox { display: grid; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.schformula { display: grid; gap: 2px; font-size: 15px; } .schformula small { font-size: 12px; color: var(--muted); }
+.schset { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 14px; align-items: end; }
 .lstyle { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
 .lstyle input[type=color] { width: 30px; height: 24px; padding: 1px 2px; border: 1px solid var(--line, #c9d2d9); border-radius: 4px; background: #fff; cursor: pointer; }
 .lstyle select { padding: 2px 4px; font-size: 12px; max-width: 96px; }
