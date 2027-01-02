@@ -863,7 +863,7 @@ function renderSpec({ skipTable = false } = {}) {
         ann.push({ x: p.c, y: base[i] + p.h, text: esc(customName(sp, p.id)), showarrow: true, arrowhead: 0, arrowcolor: muted, ax: 0, ay: -20, font: { size: 11, color: css("--ink") } });
       }
     }
-    traces.push({ x, y: F.yfit, mode: "lines", name: "fit", line: { color: css("--fit"), width: 1.6 }, hoverinfo: "skip" });
+    traces.push({ x, y: F.yfit, mode: "lines", name: "fit", line: { color: css("--fit"), width: 2 }, hoverinfo: "skip" });
     traces.push({ x, y: F.resid, mode: "lines", name: "residual", yaxis: "y2", line: { color: muted, width: 0.8 }, hoverinfo: "skip", showlegend: false });
   } else {
     const ys = smooth(Float64Array.from(y, (v, i) => v - base[i]));
@@ -1263,7 +1263,7 @@ function renderTrend(qty, fitted, groups) {
 }
 // the trend graph's own settings: same fields as a spectrum figure, legend names per plotted peak
 const trendDefaults = () => ({ title: "", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 18, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], styles: {}, open: false });
+  xAuto: true, yAuto: true, grid: true, legend: true, fontSize: 18, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", expCmW: NaN, expCmH: NaN, expPt: NaN, expLw: NaN, expBg: "white", xTickMode: "start", yTickMode: "start", legendPos: "right", names: {}, order: [], styles: {}, open: false });
 S.trendFig = trendDefaults(); S.cmpLayout = { show: "both", cols: 1 };
 // the graphs without a card of their own (the file page and SVD steps 2–4) keep the same kind of settings, keyed by their plot id
 const pfigDefaults = () => ({ ...trendDefaults(), xDir: "auto", offset: true, gapMode: "pack", gap: NaN, stack: [], gaps: {}, phSize: NaN, phScale: NaN });
@@ -1299,7 +1299,7 @@ function reviveTrend(tf) {
   f.order = Array.isArray(tf.order) ? tf.order.map(String) : [];
   f.styles = reviveStyles(tf.styles);
   if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
-  if (f.expMode !== "relayout") f.expMode = "scale";
+  reviveSlide(f);
   ["xTickMode", "yTickMode"].forEach(k => { if (f[k] !== "round") f[k] = "start"; });
   return f;
 }
@@ -1351,7 +1351,7 @@ function ovAxis(title, min, max, step, reversed, grid, warn, T = figText({}), ti
 // samples: null = every file (including ones added later); otherwise the chosen file ids
 // mode: "raw" = measured intensity; "area" / "height" = baseline-subtracted intensity divided by the reference peak's area / height
 const figDefaults = () => ({ title: "", samples: null, mode: "raw", xTitle: "", yTitle: "", xMin: NaN, xMax: NaN, xStep: NaN, yMin: NaN, yMax: NaN, yStep: NaN,
-  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 18, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto", phSize: NaN, phScale: NaN,
+  xAuto: true, yAuto: true, grid: true, legend: true, offset: true, showRef: true, showPhase: true, refLabel: "", refStyle: "all", fontSize: 18, expW: NaN, expH: NaN, viewW: NaN, viewH: NaN, expMode: "scale", expCmW: NaN, expCmH: NaN, expPt: NaN, expLw: NaN, expBg: "white", xTickMode: "start", yTickMode: "start", gap: NaN, gapMode: "auto", stack: [], gaps: {}, xDir: "auto", phSize: NaN, phScale: NaN,
   legendPos: "right", legendBy: "cond", names: {}, order: [], styles: {}, open: false });
 // where the legend sits: outside on the right (Plotly's default), or inside a corner of the plot
 const LEGEND_POS = [["right", "グラフの右 (外側)"], ["tr", "グラフ内の右上"], ["tl", "グラフ内の左上"], ["br", "グラフ内の右下"], ["bl", "グラフ内の左下"]];
@@ -1385,8 +1385,10 @@ function reviveStyles(v) {
 }
 const styleOf = (f, k) => (f?.styles && f.styles[String(k)]) || null;
 // apply a curve's own line style to a Plotly trace (markers and error bars take the colour too); meta keeps the curve's key for clicks
+const LINE_W = 2; // the standard width (px) of a data curve
 function styleTrace(t, f, k) {
   t.meta = String(k);
+  if (t.line && String(t.mode || "lines").includes("lines") && !t.fill) t.line = { ...t.line, width: Math.max(Number.isFinite(t.line.width) ? t.line.width : LINE_W, LINE_W) };
   const s = styleOf(f, k); if (!s) return t;
   if (s.c) {
     t.line = { ...(t.line || {}), color: s.c };
@@ -1409,6 +1411,15 @@ const legendRows = (rows, st) => rows.map(([k, label, color, ph], i, all) => `<l
 const FIG_NUM = ["xMin", "xMax", "xStep", "yMin", "yMax", "yStep"], FIG_BOOL = ["xAuto", "yAuto", "grid", "legend", "offset", "showRef", "showPhase"];
 // text size (px, on screen and in saved images) and the size of a saved image (px; empty = as on screen)
 const FIG_SIZE = ["fontSize", "expW", "expH", "viewW", "viewH"];
+// "slide / paper" saving: the picture is made at a real size (cm) with text in pt, so it pastes into PowerPoint or Word at that size
+const SLIDE_NUM = { expCmW: [1, 60], expCmH: [1, 60], expPt: [4, 72], expLw: [0.25, 10] };
+const SLIDE_PRESETS = [["12,9,12", "スライド半分 (12 × 9 cm, 12 pt)"], ["24,13.5,16", "スライド全幅 16:9 (24 × 13.5 cm, 16 pt)"], ["8.5,6.5,8", "論文 1 段 (8.5 cm, 8 pt)"], ["17.5,9,9", "論文 2 段 (17.5 cm, 9 pt)"]];
+const SLIDE_DEF = { cmW: 16, pt: 12 };
+function reviveSlide(f) {
+  for (const [k, [lo, hi]] of Object.entries(SLIDE_NUM)) { const v = f[k] === null || f[k] === undefined || f[k] === "" ? NaN : +f[k]; f[k] = v >= lo && v <= hi ? v : NaN; }
+  if (!["relayout", "slide"].includes(f.expMode)) f.expMode = "scale";
+  if (f.expBg !== "clear") f.expBg = "white";
+}
 const fontOf = f => (Number.isFinite(f.fontSize) && f.fontSize >= 6 && f.fontSize <= 48 ? f.fontSize : 18);
 // title, ticks/legend and margins follow the base text size
 function figText(f) {
@@ -1503,12 +1514,21 @@ function settingsHTML(f, namesHTML, isTrend, isDiff, stackRowsData) {
           <div class="btns"><button type="button" class="viewreset">画面に合わせた大きさに戻す</button></div></fieldset>
         <fieldset data-sec="text"><legend>文字と保存サイズ</legend>
           <label class="f">文字の大きさ (px)<input type="number" min="6" max="48" step="1" data-k="fontSize" value="${fontOf(f)}"></label>
-          <div class="row2"><label class="f">保存時の幅 (px)<input type="number" min="100" max="6000" step="10" data-k="expW" value="${num("expW")}" placeholder="画面と同じ"></label>
-            <label class="f">保存時の高さ (px)<input type="number" min="100" max="6000" step="10" data-k="expH" value="${num("expH")}" placeholder="画面と同じ"></label></div>
-          <label class="f">保存時の大きさの変え方<select data-k="expMode">
+          <label class="f">保存時の大きさの決め方<select data-k="expMode">
+            <option value="slide" ${f.expMode === "slide" ? "selected" : ""}>スライド・論文用 (cm と pt で指定)</option>
             <option value="scale" ${(f.expMode || "scale") === "scale" ? "selected" : ""}>全体を拡大・縮小 (文字・線・余白も同じ比率で)</option>
             <option value="relayout" ${f.expMode === "relayout" ? "selected" : ""}>描く範囲だけ変える (文字の大きさはそのまま)</option></select></label>
-          <p class="hint">文字の大きさは画面と保存画像の両方に効きます。「全体を拡大・縮小」では、画面の見た目の縮尺のまま画像全体を指定の大きさにします (幅か高さの片方だけでも可。もう片方は画面の縦横比に合わせます)。幅・高さが空欄なら画面の大きさで保存します。解像度 (2×, 4×) はこの大きさに掛かります。</p></fieldset>
+          <div class="slideonly" ${f.expMode === "slide" ? "" : "hidden"}>
+            <div class="row3"><label class="f">幅 (cm)<input type="number" min="1" max="60" step="0.1" data-k="expCmW" value="${num("expCmW")}" placeholder="${SLIDE_DEF.cmW}"></label>
+              <label class="f">高さ (cm)<input type="number" min="1" max="60" step="0.1" data-k="expCmH" value="${num("expCmH")}" placeholder="縦横比で"></label>
+              <label class="f">文字 (pt)<input type="number" min="4" max="72" step="0.5" data-k="expPt" value="${num("expPt")}" placeholder="${SLIDE_DEF.pt}"></label></div>
+            <div class="row2"><label class="f">線の太さ (pt)<input type="number" min="0.25" max="10" step="0.25" data-k="expLw" value="${num("expLw")}" placeholder="画面の比率のまま"></label>
+              <label class="f">背景<select data-k="expBg"><option value="white" ${f.expBg !== "clear" ? "selected" : ""}>白</option><option value="clear" ${f.expBg === "clear" ? "selected" : ""}>透明 (PNG・SVG)</option></select></label></div>
+            <div class="btns slidepre">${SLIDE_PRESETS.map(([v, l]) => `<button type="button" data-slidepreset="${v}">${l}</button>`).join("")}</div>
+            <p class="hint">PowerPoint や Word に貼ると、指定した cm の大きさ・pt の文字で入ります (Excel のグラフと同じ考え方)。解像度 (2×, 4×) は細かさだけを変え、貼ったときの大きさは変わりません。いちばんきれいなのは「SVG」で保存して PowerPoint に挿入 (またはドラッグ) する方法で、拡大してもぼやけません。</p></div>
+          <div class="row2 pxonly" ${f.expMode === "slide" ? "hidden" : ""}><label class="f">保存時の幅 (px)<input type="number" min="100" max="6000" step="10" data-k="expW" value="${num("expW")}" placeholder="画面と同じ"></label>
+            <label class="f">保存時の高さ (px)<input type="number" min="100" max="6000" step="10" data-k="expH" value="${num("expH")}" placeholder="画面と同じ"></label></div>
+          <p class="hint pxonly" ${f.expMode === "slide" ? "hidden" : ""}>文字の大きさは画面と保存画像の両方に効きます。「全体を拡大・縮小」では、画面の見た目の縮尺のまま画像全体を指定の大きさにします (幅か高さの片方だけでも可。もう片方は画面の縦横比に合わせます)。幅・高さが空欄なら画面の大きさで保存します。解像度 (2×, 4×) はこの大きさに掛かります。</p></fieldset>
       </div>
       ${isTrend ? "" : stackHTML(f, stackRowsData || [])}
       <fieldset data-sec="series"><legend>凡例名・並び順・線の色と種類</legend><div class="ov-names">${namesHTML}</div>
@@ -1738,14 +1758,33 @@ onGraphs("change", e => {
       const v = parseFloat(t.value);
       f[k] = k === "phSize" ? (v >= 2 && v <= 40 ? v : NaN) : v > 0 && v <= 10 ? v : NaN;
       t.value = Number.isFinite(f[k]) ? f[k] : ""; f.yAuto = true;
+    } else if (SLIDE_NUM[k]) {
+      const v = parseFloat(t.value), [lo, hi] = SLIDE_NUM[k];
+      f[k] = v >= lo && v <= hi ? v : NaN; t.value = Number.isFinite(f[k]) ? f[k] : "";
     } else if (FIG_SIZE.includes(k)) {
       const v = parseFloat(t.value);
       f[k] = k === "fontSize" ? (v >= 6 && v <= 48 ? v : 18) : v >= 100 && v <= 6000 ? v : NaN;
       t.value = Number.isFinite(f[k]) ? f[k] : "";
     } else if (FIG_NUM.includes(k)) { f[k] = parseFloat(t.value); f[k.startsWith("x") ? "xAuto" : "yAuto"] = false; }
-    else { f[k] = t.value.trim(); if (k === "mode") f.yAuto = true; } // a new scale needs a fresh automatic y range
+    else { f[k] = t.value.trim(); if (k === "mode") f.yAuto = true; if (k === "expMode") slideFields(t.closest("fieldset"), f); } // a new scale needs a fresh automatic y range
   } else return;
   redrawFig(f);
+});
+function slideFields(fs, f) {
+  if (!fs) return;
+  fs.querySelectorAll(".slideonly").forEach(el => { el.hidden = f.expMode !== "slide"; });
+  fs.querySelectorAll(".pxonly").forEach(el => { el.hidden = f.expMode === "slide"; });
+}
+onGraphs("click", e => {
+  const b = e.target.closest("[data-slidepreset]"), f = b && figOf(b);
+  if (!f) return;
+  e.preventDefault();
+  const [w, h, pt] = b.dataset.slidepreset.split(",").map(Number), fs = b.closest("fieldset");
+  Object.assign(f, { expMode: "slide", expCmW: w, expCmH: h, expPt: pt });
+  const set = (k, v) => { const el = fs?.querySelector(`[data-k="${k}"]`); if (el) el.value = v; };
+  set("expMode", "slide"); set("expCmW", w); set("expCmH", h); set("expPt", pt);
+  slideFields(fs, f);
+  toastSay(`保存の大きさを ${w} × ${h} cm、文字 ${pt} pt にしました。「画像をコピー」か「画像を保存」でこの大きさになります。`);
 });
 // ↺ one curve's line back to automatic; all curves solid / all automatic
 onGraphs("click", e => {
@@ -2211,12 +2250,13 @@ const toastSay = msg => { $("undoBtn").hidden = true; showToast(msg); };
 async function exportPlot(target, base, fmt, scale) {
   const gd = $(target);
   if (!gd || gd.hidden || !gd.data?.length || !gd._fullLayout) { toastSay("保存できるグラフがありません。先にグラフを表示してください。"); return; }
-  const { lay, w, h, k } = exportLayout(gd);
+  const { lay, data, w, h, k, slide } = exportLayout(gd);
   const name = `${(base || "graph").replace(/[\\/:*?"<>|]+/g, "_")}_${fmtDate(new Date()).replace(/[: ]/g, "-")}.${fmt === "jpeg" ? "jpg" : fmt}`;
   try {
     await saveFile(name, async () => {
-      const url = await Plotly.toImage({ data: gd.data, layout: lay }, { format: fmt, width: w, height: h, scale: fmt === "svg" ? 1 : k * scale });
-      return fmt === "svg" && k !== 1 ? scaleSvg(url, k) : dataUrlToBlob(url);
+      const url = await Plotly.toImage({ data, layout: lay }, { format: fmt, width: w, height: h, scale: fmt === "svg" ? 1 : k * scale });
+      if (fmt === "svg") return slide ? svgInCm(url, slide.cmW, slide.cmH) : k !== 1 ? scaleSvg(url, k) : dataUrlToBlob(url);
+      return slide && fmt === "png" ? pngWithDpi(dataUrlToBlob(url), 96 * scale) : dataUrlToBlob(url);
     }, "", toastSay);
   } catch { toastSay("画像を作れませんでした。"); }
 }
@@ -2225,19 +2265,27 @@ async function copyPlot(target, scale) {
   const gd = $(target);
   if (!gd || gd.hidden || !gd.data?.length || !gd._fullLayout) { toastSay("コピーできるグラフがありません。先にグラフを表示してください。"); return false; }
   if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") { toastSay("このブラウザでは画像をコピーできません。「画像を保存」を使ってください。"); return false; }
-  const { lay, w, h, k } = exportLayout(gd);
-  const png = Plotly.toImage({ data: gd.data, layout: lay }, { format: "png", width: w, height: h, scale: k * scale }).then(dataUrlToBlob);
+  const { lay, data, w, h, k, slide } = exportLayout(gd);
+  // slide size: pasted at 96 dpi, the picture must be exactly the set cm, so it is made at 1× (and its SVG rides along for apps that take it)
+  const sc = slide ? 1 : scale;
+  const png = Plotly.toImage({ data, layout: lay }, { format: "png", width: w, height: h, scale: k * sc }).then(u => (slide ? pngWithDpi(dataUrlToBlob(u), 96) : dataUrlToBlob(u)));
   try { // the promise goes straight into the ClipboardItem, so the write still counts as part of the click
     await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
-    toastSay("グラフの画像をコピーしました。Word や PowerPoint などに貼り付けられます (Ctrl+V)。");
+    toastSay(slide ? `グラフの画像をコピーしました (${sig(slide.cmW, 3)} × ${sig(slide.cmH, 3)} cm)。PowerPoint や Word に貼り付けられます (Ctrl+V)。もっときれいにするには「SVG」で保存して挿入してください。` : "グラフの画像をコピーしました。Word や PowerPoint などに貼り付けられます (Ctrl+V)。");
     return true;
   } catch { toastSay("画像をコピーできませんでした (ブラウザが許可していません)。「画像を保存」を使ってください。"); return false; }
 }
 // the layout of a graph for export: white background, black text, at the figure's saved size
 function exportLayout(gd) {
-  const f = gd.closest("[data-fig]") ? figOf(gd) : S.pfigs[gd.id] || null, { w, h, k } = exportGeometry(f, gd._fullLayout.width, gd._fullLayout.height);
-  const lay = JSON.parse(JSON.stringify(gd.layout));
-  Object.assign(lay, { paper_bgcolor: "#ffffff", plot_bgcolor: "#ffffff", width: w, height: h, font: { ...(lay.font || {}), color: "#000000" } });
+  const f = gd.closest("[data-fig]") ? figOf(gd) : S.pfigs[gd.id] || null, { w, h, k, slide } = exportGeometry(f, gd._fullLayout.width, gd._fullLayout.height);
+  const lay = JSON.parse(JSON.stringify(gd.layout)), bg = slide && f.expBg === "clear" ? "rgba(0,0,0,0)" : "#ffffff";
+  Object.assign(lay, { paper_bgcolor: bg, plot_bgcolor: bg, width: w, height: h, font: { ...(lay.font || {}), color: "#000000" } });
+  // slide size with a set line width (pt): the data curves get it (helpers such as zero lines and bands keep theirs)
+  let data = gd.data;
+  if (slide && Number.isFinite(f.expLw)) {
+    const lw = f.expLw * 96 / 72 / k;
+    data = gd.data.map(t => (t.line && String(t.mode || "lines").includes("lines") && !t.fill && t.showlegend !== false ? { ...t, line: { ...t.line, width: lw } } : t));
+  }
   for (const k of Object.keys(lay)) if (/^[xy]axis\d*$/.test(k)) {
     const a = lay[k];
     a.color = "#000000"; a.linecolor = "#000000"; a.tickcolor = "#000000";
@@ -2248,12 +2296,25 @@ function exportLayout(gd) {
   }
   if (lay.legend) lay.legend.font = { ...(lay.legend.font || {}), color: "#000000" };
   if (lay.title?.font) lay.title.font.color = "#18222b";
-  return { lay, w, h, k };
+  // a small picture: legend rows packed close, marks (phase symbols, points) a little smaller so they do not crowd the curves
+  if (slide) {
+    if (lay.legend) Object.assign(lay.legend, { tracegroupgap: 0, itemwidth: 30 });
+    data = data.map(t => (t.marker && String(t.mode || "").includes("markers") && Number.isFinite(t.marker.size) && t.marker.size > 6 ? { ...t, marker: { ...t.marker, size: Math.max(6, t.marker.size * 0.75) } } : t));
+  }
+  return { lay, data, w, h, k, slide };
 }
 // the saved size of a graph. "scale" (default): the graph is laid out as on screen (same proportions of text, lines and plot)
 // and the whole picture is enlarged or reduced to the set width / height; a missing side follows the on-screen proportions.
 // "relayout": the graph is laid out afresh at the set size, so text keeps its px size and only the plot area grows or shrinks.
+// "slide": the picture is W × H cm at 96 dpi with the base text at the set pt. The graph is laid out at that size divided by
+// s = (text px wanted) / (text px on screen), then drawn s times larger, so text, lines and plot keep the on-screen proportions.
 function exportGeometry(f, sw, sh) {
+  if (f?.expMode === "slide") {
+    const cmW = Number.isFinite(f.expCmW) ? f.expCmW : Number.isFinite(f.expCmH) ? f.expCmH * sw / sh : SLIDE_DEF.cmW;
+    const cmH = Number.isFinite(f.expCmH) ? f.expCmH : cmW * sh / sw, pt = Number.isFinite(f.expPt) ? f.expPt : SLIDE_DEF.pt;
+    const s = (pt * 96 / 72) / fontOf(f), px = cm => cm * 96 / 2.54;
+    return { w: Math.max(50, Math.round(px(cmW) / s)), h: Math.max(50, Math.round(px(cmH) / s)), k: s, slide: { cmW, cmH, pt } };
+  }
   let W = f && Number.isFinite(f.expW) ? f.expW : NaN, H = f && Number.isFinite(f.expH) ? f.expH : NaN;
   if (f?.expMode === "relayout") return { w: Math.round(W || sw), h: Math.round(H || sh), k: 1 };
   if (!Number.isFinite(W) && !Number.isFinite(H)) return { w: Math.round(sw), h: Math.round(sh), k: 1 };
@@ -2261,6 +2322,29 @@ function exportGeometry(f, sw, sh) {
   if (!Number.isFinite(W)) W = H * sw / sh;
   const k = W / sw; // layout width stays the on-screen width; the height follows the requested proportions
   return { w: Math.round(sw), h: Math.round(H / k), k };
+}
+// a PNG with its resolution written in (pHYs), so PowerPoint / Word place it at its real size
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xffffffff; for (const x of b) c = CRC_T[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+async function pngWithDpi(blob, dpi) {
+  const a = new Uint8Array(await blob.arrayBuffer());
+  if (a.length < 33 || a[12] !== 0x49 || a[13] !== 0x48) return blob; // not a PNG with IHDR first
+  const ppm = Math.round(dpi / 0.0254), c = new Uint8Array(21), dv = new DataView(c.buffer);
+  dv.setUint32(0, 9); c.set([0x70, 0x48, 0x59, 0x73], 4); dv.setUint32(8, ppm); dv.setUint32(12, ppm); c[16] = 1; dv.setUint32(17, crc32(c.subarray(4, 17)));
+  const out = new Uint8Array(a.length + 21); out.set(a.subarray(0, 33)); out.set(c, 33); out.set(a.subarray(33), 54);
+  return new Blob([out], { type: "image/png" });
+}
+// an SVG whose display size is in cm (PowerPoint and Word insert it at that size, as a sharp vector picture)
+function svgInCm(url, cmW, cmH) {
+  const i = url.indexOf(","), head = url.slice(0, i), body = head.includes("base64") ? TD.decode(unb64(url.slice(i + 1))) : decodeURIComponent(url.slice(i + 1));
+  const svg = body.replace(/<svg\b[^>]*>/, tag => {
+    const w = +(tag.match(/\swidth="([\d.]+)"/)?.[1] || 0), h = +(tag.match(/\sheight="([\d.]+)"/)?.[1] || 0);
+    if (!w || !h) return tag;
+    let s = tag.replace(/\swidth="[\d.]+"/, ` width="${+cmW.toFixed(3)}cm"`).replace(/\sheight="[\d.]+"/, ` height="${+cmH.toFixed(3)}cm"`);
+    if (!/\sviewBox=/.test(s)) s = s.replace(/<svg\b/, `<svg viewBox="0 0 ${w} ${h}"`);
+    return s;
+  });
+  return new Blob([svg], { type: "image/svg+xml" });
 }
 function scaleSvg(url, k) { // an SVG keeps its drawing and is given a k-times larger (or smaller) display size
   const i = url.indexOf(","), head = url.slice(0, i), body = head.includes("base64") ? TD.decode(unb64(url.slice(i + 1))) : decodeURIComponent(url.slice(i + 1));
@@ -3393,7 +3477,9 @@ function drawPfig(o) {
   const rank = new Map(byOrder(f.order, uniq).map((k, i) => [k, i + 1]));
   // a curve's own style goes to its legend trace only (helpers sharing the key, e.g. a reconstruction or a zero line, keep theirs)
   for (const t of traces) if (t.key != null) { const k = String(t.key); if (f.names[k]) t.name = esc(f.names[k]); t.legendrank = rank.get(k);
-    if (t.showlegend !== false && !t.fill && t.visible !== false) styleTrace(t, f, k); else t.meta = k; delete t.key; }
+    if (t.showlegend !== false && !t.fill && t.visible !== false) styleTrace(t, f, k);
+    else { t.meta = k; if (t.line && String(t.mode || "").includes("lines") && !t.fill && (!t.line.dash || t.line.dash === "solid") && (t.line.width || 0) > 1) t.line = { ...t.line, width: Math.max(t.line.width, LINE_W) }; }
+    delete t.key; }
   const numX = o.kind !== "cat";
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const t of traces) {
@@ -3581,10 +3667,10 @@ function renderRecon(R, N, o) {
       if (g) rT.push({ key: preKeys[i], x: [R.xs[0], R.xs[R.n - 1]], y: [Math.min(arrMin(RC.meas[i]), arrMin(RC.rec[i]) + g), Math.max(arrMax(RC.meas[i]), arrMax(RC.rec[i]) + g)], mode: "lines", type: "scatter", visible: false, showlegend: false, hoverinfo: "skip" });
       rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.meas[i]), customdata: Array.from(RC.meas[i]), mode: "lines", type: "scatter", name: labels[i], line: { width: 1.4, color: preCol[i] },
         hovertemplate: `${labels[i]} 実測<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
-      rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i], v => v + g), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 1.1, color: "#000000", dash: "solid" },
+      rT.push({ key: preKeys[i], x: R.xs, y: Array.from(RC.rec[i], v => v + g), customdata: Array.from(RC.rec[i]), mode: "lines", type: "scatter", name: `${labels[i]} 再構成`, showlegend: false, line: { width: 2, color: "#000000", dash: "solid" },
         hovertemplate: `${labels[i]} 再構成<br>%{x:.5g}: %{customdata:.4g}<extra></extra>` });
     });
-    rT.push({ x: [null], y: [null], mode: "lines", type: "scatter", name: "再構成 (成分スペクトル × 含有率)", line: { width: 1.1, color: "#000000", dash: "solid" }, noRange: true, hoverinfo: "skip" });
+    rT.push({ x: [null], y: [null], mode: "lines", type: "scatter", name: "再構成 (成分スペクトル × 含有率)", line: { width: 2, color: "#000000", dash: "solid" }, noRange: true, hoverinfo: "skip" });
     drawPfig({ id: "nmfRecon", traces: rT, labels: lab, colors: col, xDef: xlabelOf(kind), yDef: o1 ? `${yU}、ずらして表示` : yU, kind: "spec", rev, stack: true });
     const dT = [];
     R.curves.forEach((c, i) => {
@@ -4548,7 +4634,7 @@ async function restoreProject(P, say, { refit = true } = {}) {
     if (!MODE_OPTS.some(([v]) => v === f.mode)) f.mode = "raw";
     if (!LEGEND_POS.some(([v]) => v === f.legendPos)) f.legendPos = "right";
     if (!LEGEND_BY.some(([v]) => v === f.legendBy)) f.legendBy = "cond";
-    if (f.expMode !== "relayout") f.expMode = "scale";
+    reviveSlide(f);
     ["xTickMode", "yTickMode"].forEach(k => { if (f[k] !== "round") f[k] = "start"; });
     if (!X_DIRS.some(([v]) => v === f.xDir)) f.xDir = "auto";
     if (!["clear", "manual"].includes(f.gapMode)) f.gapMode = Number.isFinite(f.gap) ? "manual" : "auto"; // older files: a typed spacing meant "manual"
@@ -5193,7 +5279,10 @@ const TIP_SEL = [
   ["[data-k=legendPos]", "凡例を置く場所を選びます。"],
   ["[data-k=fontSize]", "グラフの文字の大きさ (px) です。"],
   ["[data-k=expW], [data-k=expH]", "画像として保存するときの幅・高さ (px) です。片方だけでもかまいません。"],
-  ["[data-k=expMode]", "保存時の大きさの変え方です。「全体を拡大・縮小」なら見た目の比率を保ったまま大きさだけ変わります。"],
+  ["[data-k=expMode]", "保存時の大きさの決め方です。「スライド・論文用」は cm と pt で決め、PowerPoint や Word にその大きさで入ります。「全体を拡大・縮小」なら見た目の比率を保ったまま大きさだけ変わります。"],
+  ["[data-slidepreset]", "よく使う大きさ (幅・高さ cm と文字 pt) をまとめて入れます。"],
+  ["[data-k=expLw]", "保存する画像の線の太さ (pt) です。空欄なら画面の見た目の比率のままです。"],
+  ["[data-k=expBg]", "保存する画像の背景です。「透明」にするとスライドの背景の色がそのまま見えます。"],
   ["[data-k=refLabel]", "基準ピークの表記です。{pos} と書くと位置の数値が入ります。"],
   ["[data-k=refStyle]", "基準ピークの描き方 (点線・▼・名前) を選びます。"],
   ["[data-k=title]", "グラフの名前です。"],
